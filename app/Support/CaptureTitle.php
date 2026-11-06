@@ -8,6 +8,22 @@ final class CaptureTitle
 {
     public const MAX_LENGTH = 100;
 
+    public static function audioTranscript(array $capture): ?string
+    {
+        $hasAudio = ($capture['type'] ?? '') === 'audio';
+        foreach ($capture['attachments'] ?? [] as $attachment) {
+            if (str_starts_with((string) ($attachment['mime_type'] ?? ''), 'audio/')) {
+                $hasAudio = true;
+                break;
+            }
+        }
+        if (!$hasAudio) {
+            return null;
+        }
+
+        return self::shorten(preg_replace('/\s+/u', ' ', (string) ($capture['extracted_text'] ?? '')));
+    }
+
     public static function shorten(mixed $value): ?string
     {
         $title = trim((string) $value);

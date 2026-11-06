@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Catch\Core;
 
 use Catch\Services\BrowserInfo;
+use Catch\Support\CaptureTitle;
 use DateTimeImmutable;
 use DateTimeZone;
 
@@ -264,7 +265,7 @@ final class View
         $metadata = is_array($capture['metadata'] ?? null) ? $capture['metadata'] : [];
         $status = !empty($capture['deleted_at']) ? 'trash' : (string) ($capture['status'] ?? 'inbox');
         $timeValue = (string) ($status === 'trash' ? $capture['deleted_at'] : $capture['created_at']);
-        $title = (string) ($capture['title'] ?: mb_strimwidth((string) ($capture['text'] ?: $capture['url'] ?: 'Attachment'), 0, 90, '…'));
+        $title = (string) ($capture['title'] ?: mb_strimwidth((string) ($capture['text'] ?: $capture['url'] ?: CaptureTitle::audioTranscript($capture) ?: 'Attachment'), 0, 90, '…'));
         $excerpt = trim((string) ($capture['text'] ?: ($capture['extracted_text'] ?? '')));
         $host = !empty($capture['url']) ? (string) parse_url((string) $capture['url'], PHP_URL_HOST) : '';
         $host = preg_replace('/^www\./i', '', $host) ?: $host;

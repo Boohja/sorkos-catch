@@ -276,6 +276,13 @@ final class Application
             (string) ($_SERVER['HTTP_USER_AGENT'] ?? ''),
         ), true);
         session_start();
+        setcookie(session_name(), session_id(), [
+            'expires' => time() + DatabaseSessionHandler::LIFETIME_SECONDS,
+            'path' => '/',
+            'secure' => $config->bool('session.secure', true),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
     }
 
     private function rememberWebClient(Config $config, string $clientId): void

@@ -37,6 +37,31 @@ $test('Generated capture titles stay readable without losing Unicode', function 
         throw new RuntimeException('Generated titles are not capped at 100 characters');
     }
 });
+$test('Voice capture display titles use transcripts without changing stored content', function () use ($root) {
+    $view = new Catch\Core\View($root . '/app/Views');
+    $prepare = (new ReflectionClass($view))->getMethod('prepareCapture');
+    $capture = ['id' => 'voice-test', 'type' => 'audio', 'extracted_text' => "  Call Alice\n tomorrow  "];
+    $prepared = $prepare->invoke($view, $capture);
+    if ($prepared['view']['title'] !== 'Call Alice tomorrow' || $prepared['title'] !== null || $prepared['extracted_text'] !== $capture['extracted_text']) {
+        throw new RuntimeException('The transcript display title changed stored content or retained line breaks');
+    }
+    foreach ([
+        ['title' => 'My recording', 'expected' => 'My recording'],
+        ['text' => 'Recording context', 'expected' => 'Recording context'],
+        ['extracted_text' => " \n ", 'expected' => 'Attachment'],
+        ['type' => 'image', 'expected' => 'Attachment'],
+        ['type' => 'mixed', 'attachments' => [['mime_type' => 'audio/mp4']], 'expected' => 'Call Alice tomorrow'],
+    ] as $case) {
+        $result = $prepare->invoke($view, array_replace($capture, $case));
+        if ($result['view']['title'] !== $case['expected']) {
+            throw new RuntimeException('Voice display title precedence or attachment detection failed');
+        }
+    }
+    $long = $prepare->invoke($view, array_replace($capture, ['extracted_text' => str_repeat('Übermorgen anrufen. ', 30)]));
+    if (mb_strlen($long['view']['title']) > 100 || !str_contains($long['view']['title'], 'Übermorgen') || !preg_match('/(?:\.\.\.|…)$/u', $long['view']['title'])) {
+        throw new RuntimeException('Long transcript display titles were not shortened safely');
+    }
+});
 $test('Unknown captures resolve content and reject unsupported attachments', function () use ($root) {
     $config = Catch\Core\Config::load($root);
     $uploads = new Catch\Services\UploadService($config, sys_get_temp_dir());
@@ -849,6 +874,10 @@ $test('PHP sessions are database-backed and associated with the current client',
         || !str_contains($application, "'lifetime' => DatabaseSessionHandler::LIFETIME_SECONDS")
         || str_contains($application, 'session_save_path')) {
         throw new RuntimeException('Application does not exclusively register database sessions');
+    }
+    if (!str_contains($application, 'setcookie(session_name(), session_id(), [')
+        || !str_contains($application, "'expires' => time() + DatabaseSessionHandler::LIFETIME_SECONDS")) {
+        throw new RuntimeException('The browser session cookie does not renew its seven-day inactivity window');
     }
     foreach (['sessionsForClient', 'catch_sessions', 'expires_at>UTC_TIMESTAMP(6)'] as $required) {
         if (!str_contains($repository, $required)) {
