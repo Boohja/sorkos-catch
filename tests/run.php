@@ -890,6 +890,50 @@ $test('PHP sessions are database-backed and associated with the current client',
         }
     }
 });
+$test('Login rotation uses the same host-only cookie as session renewal', function () use ($root) {
+    if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        return;
+    }
+    $process = proc_open([PHP_BINARY, $root . '/tests/session-cookie.php'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($process)) {
+        throw new RuntimeException('Could not start session cookie regression test.');
+    }
+    $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    if (proc_close($process) !== 0) {
+        throw new RuntimeException(trim($output));
+    }
+    $cgi = PHP_BINDIR . '/php-cgi' . (PHP_OS_FAMILY === 'Windows' ? '.exe' : '');
+    if (!is_file($cgi)) {
+        return;
+    }
+    $process = proc_open([$cgi, '-f', $root . '/tests/session-cookie.php'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, array_merge(getenv(), ['REDIRECT_STATUS' => '1', 'REQUEST_METHOD' => 'GET']));
+    if (!is_resource($process)) {
+        throw new RuntimeException('Could not start HTTP session cookie regression test.');
+    }
+    $response = stream_get_contents($pipes[1]);
+    $errors = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    if (proc_close($process) !== 0 || $errors !== '') {
+        throw new RuntimeException('HTTP session cookie fixture failed.');
+    }
+    preg_match_all('/^Set-Cookie: catch_session=([^;\r\n]+)([^\r\n]*)/mi', $response, $cookies, PREG_SET_ORDER);
+    preg_match('/^X-Test-Session: ([a-f0-9]+)/mi', $response, $expected);
+    $active = $expired = false;
+    foreach ($cookies as $cookie) {
+        if (hash('sha256', $cookie[1]) === ($expected[1] ?? '') && !str_contains(strtolower($cookie[2]), 'domain=')) {
+            $active = true;
+        }
+        if ($cookie[1] === 'deleted' && str_contains(strtolower($cookie[2]), 'domain=catch.test') && str_contains($cookie[2], 'Max-Age=0')) {
+            $expired = true;
+        }
+    }
+    if (!$active || !$expired) {
+        throw new RuntimeException('HTTP response must retain the rotated host-only cookie and expire the legacy domain cookie.');
+    }
+});
 $test('Requested interface icons and danger outline are used consistently', function () use ($root) {
     $capture = (string)file_get_contents($root . '/app/Views/captures/show.html');
     $inbox = (string)file_get_contents($root . '/app/Views/captures/index.html');

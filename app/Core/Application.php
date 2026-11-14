@@ -269,7 +269,23 @@ final class Application
         ini_set('session.use_strict_mode', '1');
         ini_set('session.gc_maxlifetime', (string) DatabaseSessionHandler::LIFETIME_SECONDS);
         session_name('catch_session');
-        session_set_cookie_params(['lifetime' => DatabaseSessionHandler::LIFETIME_SECONDS,'path' => '/','secure' => $config->bool('session.secure', true),'httponly' => true,'samesite' => 'Lax']);
+        $legacyCookieDomain = (string) session_get_cookie_params()['domain'];
+        if ($legacyCookieDomain !== '') {
+            // Run after any session ID rotation, which replaces PHP's queued cookies.
+            header_register_callback(static function () use ($legacyCookieDomain, $config): void {
+                setcookie('catch_session', '', [
+                    'expires' => 1,
+                    'path' => '/',
+                    'domain' => $legacyCookieDomain,
+                    'secure' => $config->bool('session.secure', true),
+                    'httponly' => true,
+                    'samesite' => 'Lax',
+                ]);
+            });
+        }
+        // Match the host-only renewal cookie, including after session_regenerate_id().
+        // Fat-Free otherwise leaves its default cookie domain in PHP's session settings.
+        session_set_cookie_params(['lifetime' => DatabaseSessionHandler::LIFETIME_SECONDS,'path' => '/','domain' => '','secure' => $config->bool('session.secure', true),'httponly' => true,'samesite' => 'Lax']);
         session_set_save_handler(new DatabaseSessionHandler(
             $db,
             (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
