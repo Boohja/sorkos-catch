@@ -1306,6 +1306,19 @@ $test('URL captures store immutable WebP preview attachments', function () use (
         }
     }
 });
+$test('TikTok caption processing remains due after a link preview completes', function () {
+    $url = 'https://vm.tiktok.com/ZN8HVWaDE/';
+    $metadata = ['link_preview_fetch' => ['status' => 'complete']];
+    if (Catch\Support\CaptureProcessing::nextAt($url, $metadata) !== 0
+        || Catch\Support\CaptureProcessing::nextAt('https://www.tiktok.com/@creator', $metadata) !== null) {
+        throw new RuntimeException('TikTok video captions are not scheduled independently of previews');
+    }
+
+    $captionState = ['tiktok_captions_fetch' => ['status' => 'unavailable']];
+    if (Catch\Support\CaptureProcessing::nextAt($url, $metadata + $captionState) !== null) {
+        throw new RuntimeException('A completed caption attempt is scheduled again');
+    }
+});
 $test('Link previews are deferred, bounded, and use the social preview identity', function () use ($root) {
     $application = (string) file_get_contents($root . '/app/Core/Application.php');
     $service = (string) file_get_contents($root . '/app/Services/CaptureService.php');
@@ -1316,7 +1329,7 @@ $test('Link previews are deferred, bounded, and use the social preview identity'
     $collection = (string) file_get_contents($root . '/app/Views/captures/_list.html');
     $collectionItem = (string) file_get_contents($root . '/app/Views/captures/_item.html');
 
-    foreach (['link_preview_fetch', "'status' => 'pending'", 'previewFetchIsDue', 'failedPreviewFetchState'] as $required) {
+    foreach (['link_preview_fetch', "'status' => 'pending'", 'CaptureProcessing::stageAt', 'fetchState'] as $required) {
         if (!str_contains($service, $required)) {
             throw new RuntimeException('Deferred preview state is incomplete: ' . $required);
         }

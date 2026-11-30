@@ -8,6 +8,7 @@ use Catch\Controllers\Api\CaptureController as ApiCaptures;
 use Catch\Controllers\Api\CliController as ApiCli;
 use Catch\Controllers\Api\ExtensionController as ApiExtension;
 use Catch\Controllers\Api\ShortcutController as ApiShortcut;
+use Catch\Controllers\Technical\CaptureProcessingController;
 use Catch\Controllers\Technical\EmailImportController;
 use Catch\Controllers\Web\AccountController;
 use Catch\Controllers\Web\AuthController;
@@ -102,7 +103,7 @@ final class Application
             $this->rememberWebClient($config, $webClient['id']);
             $webClientId = $webClient['id'];
         }$path = (string)(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
-        $publicPaths = ['/coming-soon','/login','/auth/start','/auth/callback','/logout','/health','/pair','/share','/cli/authorize','/cron/import-mail'];
+        $publicPaths = ['/coming-soon','/login','/auth/start','/auth/callback','/logout','/health','/pair','/share','/cli/authorize','/cron/import-mail','/cron/process-captures'];
         $isApi = $path === '/api' || str_starts_with($path, '/api/');
         if ($access->isPrerelease() && !$currentUser && !$isApi && !in_array($path, $publicPaths, true)) {
             \Catch\Http\Response::redirect('/coming-soon');
@@ -160,6 +161,7 @@ final class Application
         $f3->route('GET /auth/callback', [$authController,'callback']);
         $f3->route('POST /logout', [$authController,'logout']);
         $f3->route('GET /cron/import-mail', [$emailImport, 'run']);
+        $f3->route('GET /cron/process-captures', [new CaptureProcessingController($config, $service), 'run']);
         $f3->route('GET /profile', [$accountController, 'profile']);
         $f3->route('GET /settings', [$accountController, 'settings']);
         $f3->route('GET /settings/devices', [$accountController, 'devices']);

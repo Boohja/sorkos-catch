@@ -351,28 +351,18 @@ final class CaptureController
         }
 
         try {
-            $result = $this->captures->updateEditableField(
-                (string) $params['id'],
-                $user['id'],
-                (string) ($_POST['field'] ?? ''),
-                (string) ($_POST['value'] ?? ''),
-            );
+            $captureId = (string) $params['id'];
+            $field = (string) ($_POST['field'] ?? '');
+            $value = (string) ($_POST['value'] ?? '');
+            $result = $field === 'url'
+                ? $this->service->updateUrl($captureId, $user['id'], $value)
+                : $this->captures->updateEditableField($captureId, $user['id'], $field, $value);
 
             if (!$result) {
                 Response::json(['error' => 'Capture not found.'], 404);
             }
 
             if (($result['field'] ?? null) === 'url') {
-                try {
-                    $this->service->refreshLinkPreview(
-                        (string) $params['id'],
-                        $user['id'],
-                        true,
-                        true,
-                    );
-                } catch (Throwable) {
-                    // The URL edit remains valid when optional preview generation fails.
-                }
                 $result['reload'] = true;
             }
 
@@ -395,10 +385,10 @@ final class CaptureController
         }
 
         try {
-            $updated = $this->service->refreshLinkPreview(
+            $updated = $this->service->processCapture(
                 (string) $params['id'],
                 $user['id'],
-            );
+            ) ?? false;
             $collectionCapture = $updated
                 ? $this->captures->findCollectionItem((string) $params['id'], $user['id'])
                 : null;

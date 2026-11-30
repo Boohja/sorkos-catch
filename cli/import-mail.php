@@ -11,6 +11,7 @@ use Catch\Services\EmailContentSanitizer;
 use Catch\Services\EmailImporter;
 use Catch\Services\EmailImportRunner;
 use Catch\Services\EmailMessageReader;
+use Catch\Services\RemoteContentService;
 use Catch\Services\UploadService;
 use Catch\Validation\CaptureValidator;
 
@@ -25,6 +26,7 @@ try {
         $database,
         new CaptureValidator(),
         new UploadService($config, $root . '/storage/uploads'),
+        new RemoteContentService((int) $config->get('uploads.max_bytes', 15728640)),
     );
     $runner = new EmailImportRunner(
         new EmailImporter(

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Catch\Core;
 
 use Catch\Services\BrowserInfo;
+use Catch\Support\CaptureProcessing;
 use Catch\Support\CaptureTitle;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -269,8 +270,7 @@ final class View
         $excerpt = trim((string) ($capture['text'] ?: ($capture['extracted_text'] ?? '')));
         $host = !empty($capture['url']) ? (string) parse_url((string) $capture['url'], PHP_URL_HOST) : '';
         $host = preg_replace('/^www\./i', '', $host) ?: $host;
-        $previewFetch = is_array($metadata['link_preview_fetch'] ?? null) ? $metadata['link_preview_fetch'] : [];
-        $retryAt = strtotime((string) ($previewFetch['retry_at'] ?? ''));
+        $processingAt = CaptureProcessing::nextAt(trim((string) $capture['url']), $metadata);
         $capture['view'] = [
             'icon' => match ((string) $capture['type']) {
                 'url' => 'link','image' => 'image','audio' => 'voice',default => 'text'
@@ -281,9 +281,7 @@ final class View
             'excerpt' => $excerpt ?: $title,
             'excerptHtml' => nl2br(htmlspecialchars($excerpt ?: $title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')),
             'host' => $host ?: 'Link',
-            'previewFetchDue' => empty($capture['visual_attachment_id']) && $status !== 'trash' && !empty($capture['url'])
-                && in_array((string) ($previewFetch['status'] ?? ''), ['pending', 'retry'], true)
-                && (int) ($previewFetch['attempts'] ?? 0) < 3 && ($retryAt === false || $retryAt <= time()),
+            'previewFetchDue' => $status !== 'trash' && $processingAt !== null && $processingAt <= time(),
         ];
         return $detail ? $this->prepareCaptureDetail($capture, $metadata) : $capture;
     }
@@ -332,8 +330,7 @@ final class View
         ));
         $isTrashed = $capture['view']['status'] === 'trash';
         $linkPreview = is_array($metadata['link_preview'] ?? null) ? $metadata['link_preview'] : [];
-        $previewFetch = is_array($metadata['link_preview_fetch'] ?? null) ? $metadata['link_preview_fetch'] : ['status' => 'pending','attempts' => 0];
-        $retryAt = strtotime((string) ($previewFetch['retry_at'] ?? ''));
+        $captionText = (string) ($metadata['tiktok_captions']['text'] ?? '');
         $textMatchesTitle = !empty($capture['text']) && trim((string) $capture['text']) === trim((string) $capture['title']);
         $deviceLabel = trim((string) ($capture['device_name'] ?? '')) ?: match ((string) $capture['source']) {
             'web' => 'Catch Web','browser-extension' => 'Browser Extension','ios-shortcut' => 'iOS Shortcut',default => ucwords(str_replace(['-', '_'], ' ', (string) $capture['source']))
@@ -348,9 +345,7 @@ final class View
             'textHtml' => nl2br(htmlspecialchars((string) $capture['text'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')),
             'extractedTextHtml' => nl2br(htmlspecialchars((string) $capture['extracted_text'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')),
             'primaryImage' => $primaryImage,'primaryAudio' => $primaryAudio,'previewAttachment' => $previewAttachment,
-            'previewFetchDue' => !$previewAttachment && !$isTrashed && !empty($capture['url'])
-                && in_array((string) ($previewFetch['status'] ?? 'pending'), ['pending', 'retry'], true)
-                && (int) ($previewFetch['attempts'] ?? 0) < 3 && ($retryAt === false || $retryAt <= time()),
+            'tiktokCaptionsHtml' => nl2br(htmlspecialchars($captionText, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')),
             'urlIsPrimary' => !$primaryImage && !empty($capture['url']) && ($capture['type'] === 'url' || empty($capture['text']) || $textMatchesTitle),
             'remainingAttachments' => $remaining,'trashExpires' => $trashExpires,'utcTrashExpires' => $this->utc($trashExpires),
             'backRoute' => $isTrashed ? '/trash' : ($capture['status'] === 'archived' ? '/archive' : '/inbox'),

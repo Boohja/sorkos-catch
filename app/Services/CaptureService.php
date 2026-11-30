@@ -6,7 +6,9 @@ namespace Catch\Services;
 
 use Catch\Core\Database;
 use Catch\Core\Id;
+use Catch\Repositories\CaptureJobRepository;
 use Catch\Repositories\CaptureRepository;
+use Catch\Support\CaptureProcessing;
 use Catch\Support\CaptureTitle;
 use Catch\Validation\CaptureValidator;
 use InvalidArgumentException;
@@ -26,6 +28,7 @@ final class CaptureService
             throw new InvalidArgumentException(json_encode($errors));
         }
         $metadata = is_array($input['metadata'] ?? null) ? $input['metadata'] : [];
+        unset($metadata[CaptureProcessing::CAPTIONS], $metadata['tiktok_captions']);
         $source = (string)($input['source'] ?? 'web');
         $url = trim((string)($input['url'] ?? ''));
         $repo = new CaptureRepository($this->database->connection());
@@ -85,9 +88,12 @@ final class CaptureService
         ];
         $stored = [];
         try {
-            $this->database->transaction(function () use ($repo, &$data, $files, $id, &$stored, $remoteImage) {
+            $this->database->transaction(function () use ($repo, &$data, $files, $id, &$stored, $remoteImage, $url) {
                 $data['catch_number'] = $repo->nextCatchNumber($data['user_id']);
                 $repo->insert($data);
+                if ($this->remote && $this->isHttpUrl($url)) {
+                    (new CaptureJobRepository($this->database->connection()))->enqueueLink($id);
+                }
                 foreach ($this->normalizeFiles($files) as $file) {
                     $attachment = $this->uploads->store($file, $id);
                     $stored[] = $attachment['storage_name'];
@@ -113,130 +119,177 @@ final class CaptureService
         return ['capture' => $repo->find($id, $userId),'created' => true];
     }
 
-    public function refreshLinkPreview(
-        string $captureId,
-        string $userId,
-        bool $removeOnFailure = false,
-        bool $force = false,
-    ): bool {
-        if (!$this->remote) {
-            return false;
+    public function updateUrl(string $captureId, string $userId, string $value): ?array
+    {
+        $pdo = $this->database->connection();
+        $repo = new CaptureRepository($pdo);
+        $jobs = new CaptureJobRepository($pdo);
+        $oldStorageNames = [];
+
+        $result = $this->database->transaction(function () use ($repo, $jobs, $captureId, $userId, $value, &$oldStorageNames): ?array {
+            $capture = $repo->processingCapture($captureId, $userId, true);
+            if (!$capture) {
+                return null;
+            }
+            $result = $repo->updateEditableField($captureId, $userId, 'url', $value);
+            if ($result['value'] === (string) $capture['url']) {
+                return $result;
+            }
+
+            $metadata = $capture['metadata'];
+            unset($metadata['link_preview'], $metadata[CaptureProcessing::PREVIEW], $metadata['tiktok_captions'], $metadata[CaptureProcessing::CAPTIONS]);
+            $oldStorageNames = $repo->previewStorageNames($captureId, $userId);
+            $repo->deletePreviewAttachments($captureId, $userId);
+            $repo->updateMetadata($captureId, $userId, $metadata);
+            $jobs->deleteLink($captureId);
+            if ($this->remote && $result['value'] !== '') {
+                $jobs->enqueueLink($captureId);
+            }
+            return $result;
+        });
+
+        foreach ($oldStorageNames as $storageName) {
+            $this->uploads->remove($storageName);
         }
+        return $result;
+    }
 
-        $repo = new CaptureRepository($this->database->connection());
-        $capture = $repo->find($captureId, $userId);
-        if (!$capture) {
-            return false;
-        }
-
-        $url = trim((string) ($capture['url'] ?? ''));
-        $metadata = is_array($capture['metadata'] ?? null) ? $capture['metadata'] : [];
-        $fetch = is_array($metadata['link_preview_fetch'] ?? null)
-            ? $metadata['link_preview_fetch']
-            : ['status' => 'pending', 'attempts' => 0];
-        if (!$force && !$this->previewFetchIsDue($fetch)) {
-            return false;
-        }
-
-        $attempts = min(3, max(0, (int) ($fetch['attempts'] ?? 0)) + 1);
-
-        $linkPreview = null;
-        if ($this->isHttpUrl($url)) {
+    public function processPendingCaptures(): array
+    {
+        $jobs = new CaptureJobRepository($this->database->connection());
+        $counts = ['processed' => 0, 'updated' => 0, 'failed' => 0];
+        $deadline = microtime(true) + 15;
+        foreach ($jobs->dueLinks() as $item) {
+            if (microtime(true) >= $deadline) {
+                break;
+            }
             try {
-                $linkPreview = $this->remote->linkPreview($url);
-            } catch (\Throwable) {
-                $linkPreview = null;
+                $updated = $this->processCapture($item['capture_id'], $item['user_id']);
+                $counts['processed'] += (int) ($updated !== null);
+                $counts['updated'] += (int) ($updated === true);
+            } catch (\Throwable $error) {
+                ++$counts['failed'];
+                error_log('Capture processing failed for ' . $item['capture_id'] . ': ' . $error::class);
             }
         }
+        return $counts;
+    }
 
-        if ($linkPreview) {
-            $metadata['link_preview'] = $linkPreview['metadata'];
-            $metadata['link_preview_fetch'] = [
-                'status' => 'complete',
-                'attempts' => $attempts,
-                'attempted_at' => gmdate(DATE_ATOM),
-            ];
-        } else {
-            if ($removeOnFailure) {
-                unset($metadata['link_preview']);
+    public function processCapture(string $captureId, string $userId): ?bool
+    {
+        if (!$this->remote) {
+            return null;
+        }
+        $pdo = $this->database->connection();
+        $repo = new CaptureRepository($pdo);
+        $jobs = new CaptureJobRepository($pdo);
+        if (!$repo->processingCapture($captureId, $userId) || !($job = $jobs->claimLink($captureId))) {
+            return null;
+        }
+
+        try {
+            $capture = $repo->processingCapture($captureId, $userId);
+            if (!$capture) {
+                $jobs->settle($job, time() + 60);
+                return false;
             }
-            $metadata['link_preview_fetch'] = $this->failedPreviewFetchState($attempts);
+            return $this->processLink($repo, $jobs, $job, $capture, $userId);
+        } catch (\Throwable $error) {
+            $jobs->settle($job, (int) $job['attempts'] < 6 ? time() + 300 : null, true);
+            throw $error;
+        }
+    }
+
+    private function processLink(
+        CaptureRepository $repo,
+        CaptureJobRepository $jobs,
+        array $job,
+        array $capture,
+        string $userId,
+    ): bool {
+        $captureId = $capture['id'];
+        $url = trim((string) $capture['url']);
+        $metadata = $capture['metadata'];
+        $now = time();
+        $linkPreview = null;
+        $captions = null;
+        if ($this->isHttpUrl($url)) {
+            if ((CaptureProcessing::stageAt($metadata[CaptureProcessing::PREVIEW] ?? null) ?? PHP_INT_MAX) <= $now) {
+                $linkPreview = $this->refreshLinkPreview($url, $metadata);
+            }
+            if (CaptureProcessing::isTikTokVideo($url)
+                && (CaptureProcessing::stageAt($metadata[CaptureProcessing::CAPTIONS] ?? null) ?? PHP_INT_MAX) <= $now) {
+                $captions = $this->remote->tiktokCaptions($url);
+                $metadata[CaptureProcessing::CAPTIONS] = $this->fetchState($metadata, CaptureProcessing::CAPTIONS, $captions !== null);
+                if ($captions) {
+                    $metadata['tiktok_captions'] = $captions;
+                }
+            }
         }
 
         $newPreview = null;
         if (!empty($linkPreview['image']['contents'])) {
             try {
-                $newPreview = $this->uploads->storePreview(
-                    $linkPreview['image']['contents'],
-                    $captureId,
-                );
+                $newPreview = $this->uploads->storePreview($linkPreview['image']['contents'], $captureId);
             } catch (\Throwable) {
                 $newPreview = null;
             }
         }
 
-        $replacePreview = $linkPreview !== null || $removeOnFailure;
-        $oldStorageNames = $replacePreview
-            ? $repo->previewStorageNames($captureId, $userId)
-            : [];
-        $defaultTitle = $this->nullable($capture['title'] ?? null) === null
-            ? CaptureTitle::shorten($linkPreview['metadata']['title'] ?? null)
-            : null;
+        $oldStorageNames = [];
+        $saved = false;
         try {
-            $this->database->transaction(function () use (
-                $repo,
-                $captureId,
-                $userId,
-                $metadata,
-                $newPreview,
-                $replacePreview,
-                $defaultTitle,
-            ): void {
-                if ($replacePreview) {
+            $saved = $this->database->transaction(function () use (
+                $repo, $jobs, $job, $capture, $captureId, $userId, $url, $metadata, $newPreview, $linkPreview, &$oldStorageNames,
+            ): bool {
+                $current = $repo->processingCapture($captureId, $userId, true);
+                if (!$jobs->owns($job)) {
+                    return false;
+                }
+                if (!$current || $current['url'] !== $capture['url']) {
+                    $jobs->settle($job, time() + 60);
+                    return false;
+                }
+                if ($linkPreview) {
+                    $oldStorageNames = $repo->previewStorageNames($captureId, $userId);
                     $repo->deletePreviewAttachments($captureId, $userId);
+                    if ($newPreview) {
+                        $repo->addAttachment($newPreview);
+                    }
                 }
-                $repo->updateMetadata(
-                    $captureId,
-                    $userId,
-                    $metadata,
-                    $defaultTitle,
-                );
-                if ($newPreview) {
-                    $repo->addAttachment($newPreview);
-                }
+                $repo->updateMetadata($captureId, $userId, $metadata, CaptureTitle::shorten($linkPreview['metadata']['title'] ?? null));
+                $jobs->settle($job, $this->isHttpUrl($url) ? CaptureProcessing::nextAt($url, $metadata) : null);
+                return true;
             });
-        } catch (\Throwable $error) {
-            if ($newPreview) {
+        } finally {
+            if (!$saved && $newPreview) {
                 $this->uploads->remove($newPreview['storage_name']);
             }
-            throw $error;
         }
 
         foreach ($oldStorageNames as $storageName) {
             $this->uploads->remove($storageName);
         }
-
-        return $linkPreview !== null;
+        return $saved && ($linkPreview !== null || $captions !== null);
     }
 
-    private function previewFetchIsDue(array $fetch): bool
+    private function refreshLinkPreview(string $url, array &$metadata): ?array
     {
-        $status = (string) ($fetch['status'] ?? 'pending');
-        if (in_array($status, ['complete', 'unavailable'], true)) {
-            return false;
+        $preview = $this->remote->linkPreview($url);
+        $metadata[CaptureProcessing::PREVIEW] = $this->fetchState($metadata, CaptureProcessing::PREVIEW, $preview !== null);
+        if ($preview) {
+            $metadata['link_preview'] = $preview['metadata'];
         }
-
-        if ((int) ($fetch['attempts'] ?? 0) >= 3) {
-            return false;
-        }
-
-        $retryAt = strtotime((string) ($fetch['retry_at'] ?? ''));
-
-        return $retryAt === false || $retryAt <= time();
+        return $preview;
     }
 
-    private function failedPreviewFetchState(int $attempts): array
+    private function fetchState(array $metadata, string $key, bool $success): array
     {
+        $attempts = min(3, max(0, (int) ($metadata[$key]['attempts'] ?? 0)) + 1);
+        if ($success) {
+            return ['status' => 'complete', 'attempts' => $attempts, 'attempted_at' => gmdate(DATE_ATOM)];
+        }
+
         $error = $this->remote?->lastError();
         $retryable = $error !== null && (
             str_contains($error, 'request failed')
@@ -248,7 +301,7 @@ final class CaptureService
             'status' => $retryable && $attempts < 3 ? 'retry' : 'unavailable',
             'attempts' => $attempts,
             'attempted_at' => gmdate(DATE_ATOM),
-            'error' => $error ?? 'No supported preview metadata was found.',
+            'error' => $error ?? 'No supported content was found.',
         ];
         if ($state['status'] === 'retry') {
             $delays = [900, 21600, 86400];

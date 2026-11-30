@@ -6,6 +6,7 @@ namespace Catch\Services;
 
 use Catch\Services\LinkPreview\Provider;
 use Catch\Services\LinkPreview\ProviderRegistry;
+use Catch\Support\CaptureProcessing;
 use Catch\Support\CaptureTitle;
 use DOMDocument;
 use DOMXPath;
@@ -121,6 +122,75 @@ final class RemoteContentService
         return $title || $description || $author || $image
             ? ['metadata' => $metadata, 'image' => $image]
             : null;
+    }
+
+    /** @return array{text:string,language:string}|null */
+    public function tiktokCaptions(string $url): ?array
+    {
+        $this->lastError = null;
+        if (!CaptureProcessing::isTikTokVideo($url)) {
+            return null;
+        }
+
+        $page = $this->request($url, 2_000_000, self::PAGE_TYPES, '', true);
+        if (!$page || !CaptureProcessing::isTikTokVideo($page['url'])) {
+            return null;
+        }
+
+        $data = preg_match(
+            '~<script\b[^>]*\bid="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>~s',
+            $page['body'],
+            $match,
+        ) ? json_decode($match[1], true) : null;
+        $video = $data['__DEFAULT_SCOPE__']['webapp.video-detail']['itemInfo']['itemStruct']['video'] ?? null;
+        if (!is_array($video)) {
+            $this->lastError = 'The remote request failed to return TikTok video data.';
+            return null;
+        }
+
+        $tracks = array_filter(
+            is_array($video['subtitleInfos'] ?? null) ? $video['subtitleInfos'] : [],
+            static fn ($track): bool => is_array($track) && is_string($track['Url'] ?? null)
+                && preg_match('~^https://~i', $track['Url']) === 1,
+        );
+        if (!$tracks) {
+            return null;
+        }
+
+        // Prefer the video's original language when TikTok identifies it.
+        usort($tracks, static fn (array $a, array $b): int => (bool) ($b['IsOriginal'] ?? false) <=> (bool) ($a['IsOriginal'] ?? false));
+        $track = $tracks[0];
+        $resource = $this->request(
+            html_entity_decode($track['Url'], ENT_QUOTES, 'UTF-8'),
+            524288,
+            ['text/vtt', 'text/plain', 'application/octet-stream'],
+            '',
+        );
+        if (!$resource) {
+            return null;
+        }
+
+        $text = $this->webVttText($resource['body']);
+        return $text === '' ? null : ['text' => $text, 'language' => (string) ($track['LanguageCodeName'] ?? '')];
+    }
+
+    private function webVttText(string $body): string
+    {
+        $body = str_replace(["\r\n", "\r"], "\n", $body);
+        if (!preg_match('/^(?:\xEF\xBB\xBF)?WEBVTT(?:[ \t\n]|$)/', $body)) {
+            return '';
+        }
+
+        $cues = [];
+        foreach (preg_split('/\n[ \t]*\n/', $body) ?: [] as $block) {
+            if (preg_match('/^(?:[^\n]*\n)?\d[\d:.]*[ \t]+-->[ \t]+\d[^\n]*\n(.+)$/sD', trim($block), $match)) {
+                $text = trim(html_entity_decode(strip_tags($match[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                if ($text !== '' && end($cues) !== $text) {
+                    $cues[] = $text;
+                }
+            }
+        }
+        return implode("\n", $cues);
     }
 
     /** @return array{name:string,type:string,contents:string}|null */

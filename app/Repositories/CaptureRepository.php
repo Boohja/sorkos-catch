@@ -283,7 +283,8 @@ final class CaptureRepository
             FROM catch_captures c
             LEFT JOIN catch_clients d ON d.id=c.client_id
             WHERE c.user_id=:user AND {$statusClause}
-                AND (:term='' OR c.title LIKE :title_pattern OR c.text LIKE :text_pattern OR c.url LIKE :url_pattern OR c.extracted_text LIKE :extracted_pattern OR CAST(c.catch_number AS CHAR)=:number_term)
+                AND (:term='' OR c.title LIKE :title_pattern OR c.text LIKE :text_pattern OR c.url LIKE :url_pattern OR c.extracted_text LIKE :extracted_pattern
+                    OR JSON_UNQUOTE(JSON_EXTRACT(c.metadata_json, '$.tiktok_captions.text')) LIKE :captions_pattern OR CAST(c.catch_number AS CHAR)=:number_term)
             ORDER BY c.created_at DESC
             LIMIT {$limit}
             SQL;
@@ -296,6 +297,7 @@ final class CaptureRepository
             'text_pattern' => '%' . $term . '%',
             'url_pattern' => '%' . $term . '%',
             'extracted_pattern' => '%' . $term . '%',
+            'captions_pattern' => '%' . $term . '%',
         ];
         if ($status !== 'deleted') {
             $parameters['status'] = $status;
@@ -418,6 +420,17 @@ final class CaptureRepository
             'id' => $id,
             'user' => $userId,
         ]);
+    }
+
+    public function processingCapture(string $id, string $userId, bool $lock = false): ?array
+    {
+        $query = $this->db->prepare(
+            'SELECT id, url, title, metadata_json FROM catch_captures
+             WHERE id = :id AND user_id = :user AND deleted_at IS NULL' . ($lock ? ' FOR UPDATE' : ''),
+        );
+        $query->execute(['id' => $id, 'user' => $userId]);
+        $capture = $query->fetch();
+        return $capture ? $this->hydrate($capture) : null;
     }
 
     public function setStatus(string $id, string $userId, string $status): bool

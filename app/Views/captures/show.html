@@ -81,6 +81,12 @@
       if="{{ !@isTrashed }}"> contenteditable="true"</check>>{{ @extractedTextHtml | raw }}</div>
     </details>
     </check>
+    <check if="{{ @tiktokCaptionsHtml != '' }}">
+      <details class="extracted-text-card">
+        <summary>TikTok captions</summary>
+        <div class="prose">{{ @tiktokCaptionsHtml | raw }}</div>
+      </details>
+    </check>
   </section>
   <check if="{{ @remainingAttachments }}">
     <section>
