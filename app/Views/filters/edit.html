@@ -1,0 +1,160 @@
+<a class="back-link filter-back-link" href="/filters">All filters</a>
+<header class="page-heading filter-page-heading">
+  <div>
+    <h1>{{ @title }}</h1>
+    <check if="{{ @filterId }}">
+      <p>{{ @filter.name }}</p>
+    </check>
+  </div>
+  <button class="button button-primary" type="submit" form="filter-editor">Save filter</button>
+</header>
+<form id="filter-editor" class="filter-editor" action="{{ @filterId ? '/filters/' . @filterId . '/edit' : '/filters' }}"
+  method="post" data-filter-editor data-filter-id="{{ @filterId }}">
+  <p class="alert alert-error" role="alert" data-filter-error hidden></p>
+  <section class="filter-identity" aria-label="Filter details">
+    <label>Filter name<input name="name" type="text" maxlength="120" value="{{ @filter.name }}" required
+        placeholder="e.g. Workout clips"></label>
+    <label class="filter-check"><input name="enabled" type="checkbox" <check if="{{ @filter.enabled }}"> checked</check>
+      > Active on incoming captures</label>
+  </section>
+  <section class="filter-settings" aria-labelledby="filter-condition-title">
+    <h2 id="filter-condition-title">Conditions</h2>
+    <p class="muted">Matching conditions add points. A matching exclusion prevents the filter from applying.</p>
+    <div class="filter-condition-list" data-filter-conditions></div>
+    <button class="button button-quiet" type="button" data-filter-add>+ Add condition</button>
+    <template data-filter-condition-template>
+      <div class="filter-condition">
+        <select name="field" aria-label="Field">
+          <repeat group="{{ @filterFields }}" key="{{ @field }}" value="{{ @label }}">
+            <option value="{{ @field }}">{{ @label }}</option>
+          </repeat>
+        </select>
+        <select name="operator" aria-label="Comparison">
+          <repeat group="{{ @filterOperators }}" key="{{ @operator }}" value="{{ @label }}">
+            <option value="{{ @operator }}">{{ @label }}</option>
+          </repeat>
+        </select>
+        <div class="filter-condition-value">
+          <input type="text" name="term" aria-label="Search text" placeholder="Search text" maxlength="250">
+          <select name="device" aria-label="Choose a device" hidden>
+            <option value="">Choose a device</option>
+            <repeat group="{{ @filterDevices }}" key="{{ @deviceId }}" value="{{ @deviceName }}">
+              <option value="{{ @deviceId }}">{{ @deviceName }}</option>
+            </repeat>
+          </select>
+        </div>
+        <div class="filter-strength" role="group" aria-label="Strength" data-filter-strength>
+          <button type="button" data-weight="1" aria-pressed="false" aria-label="Weak" title="Weak"><i
+              class="glyph glyph-bar" aria-hidden="true"></i></button>
+          <button type="button" data-weight="2" aria-pressed="true" aria-label="Medium" title="Medium"><i
+              class="glyph glyph-bar" aria-hidden="true"></i><i class="glyph glyph-bar" aria-hidden="true"></i></button>
+          <button type="button" data-weight="3" aria-pressed="false" aria-label="Strong" title="Strong"><i
+              class="glyph glyph-bar" aria-hidden="true"></i><i class="glyph glyph-bar" aria-hidden="true"></i><i
+              class="glyph glyph-bar" aria-hidden="true"></i></button>
+          <button type="button" data-weight="0" aria-pressed="false" aria-label="Exclusion" title="Exclusion"><i
+              class="glyph glyph-ban" aria-hidden="true"></i></button>
+        </div>
+        <input type="hidden" name="weight" value="2">
+        <span class="filter-condition-points filter-score" data-filter-points>+2</span>
+        <button type="button" class="icon-button filter-remove" aria-label="Remove condition" title="Remove condition"
+          data-filter-remove><i class="glyph glyph-trash" aria-hidden="true"></i></button>
+      </div>
+    </template>
+    <script type="application/json" id="filter-condition-config">{{ @filterConditionConfig | raw }}</script>
+    <script type="application/json" id="filter-initial-conditions">{{ @filterConditions | raw }}</script>
+  </section>
+  <section class="filter-settings" aria-labelledby="filter-threshold-title">
+    <h2 id="filter-threshold-title">Threshold</h2>
+    <p class="muted">A capture needs at least this many points for the filter to apply.</p>
+    <div class="filter-threshold">
+      <div class="filter-stepper">
+        <button type="button" class="button button-secondary" data-threshold-step="-1"
+          aria-label="Decrease threshold">−</button>
+        <input type="number" name="threshold" min="1" max="60" step="1" value="{{ @filter.threshold }}"
+          aria-label="Minimum points" required>
+        <button type="button" class="button button-secondary" data-threshold-step="1"
+          aria-label="Increase threshold">+</button>
+      </div>
+      <div class="filter-threshold-scale">
+        <div class="filter-threshold-track" data-filter-scale aria-hidden="true"></div>
+        <div class="filter-threshold-labels muted"><span>0 points</span><span data-filter-maximum></span></div>
+      </div>
+    </div>
+    <p class="muted" data-filter-threshold-note hidden></p>
+  </section>
+  <section class="filter-settings" aria-labelledby="filter-effects-title">
+    <h2 id="filter-effects-title">Effects</h2>
+    <p class="muted">Applied when the capture reaches the threshold without triggering an exclusion.</p>
+    <div class="filter-effect">
+      <span class="muted">Tags</span>
+      <div class="filter-effect-tags">
+        <div class="filter-chips" data-filter-tags>
+          <repeat group="{{ @filter.tags }}" value="{{ @tag }}">
+            <button type="button" class="filter-chip filter-tag-remove" data-filter-tag-name="{{ @tag }}"
+              aria-label="Remove tag {{ @tag }}">#{{ @tag }} <span aria-hidden="true">×</span></button>
+          </repeat>
+        </div>
+        <button class="button button-quiet" type="button" data-open-filter-tags>+ Add tag</button>
+      </div>
+    </div>
+    <div class="filter-effect">
+      <span class="muted">Action</span>
+      <div class="filter-effect-action">
+        <input type="hidden" name="action_id" value="{{ @filter.action_id }}">
+        <button type="button" class="button button-secondary" data-open-filter-actions>
+          <i class="glyph glyph-action" aria-hidden="true"></i><span data-filter-action-label>Choose an action</span>
+        </button>
+      </div>
+    </div>
+    <div class="filter-effect">
+      <span class="muted">Stop</span>
+      <label class="filter-check"><input name="stop_processing" type="checkbox" <check
+          if="{{ @filter.stop_processing }}"> checked</check> aria-describedby="filter-order-help"> Stop applying
+        further filters to this capture</label>
+    </div>
+    <p class="muted" id="filter-order-help">Filters run from highest to lowest score. Ties follow creation order.</p>
+  </section>
+</form>
+<check if="{{ @filterId }}">
+  <form class="filter-delete" method="post" action="/filters/{{ @filterId }}/delete" data-filter-delete>
+    <input type="hidden" name="_csrf" value="{{ @layoutCsrf }}">
+    <button class="button button-danger-outline" type="submit">Delete filter</button>
+  </form>
+</check>
+<section class="filter-preview" aria-labelledby="filter-preview-heading">
+  <header class="filter-preview-header">
+    <div>
+      <h2 id="filter-preview-heading">Live preview</h2>
+      <p class="muted">Simulates this draft on your three latest matching captures. No changes are made.</p>
+    </div>
+    <button type="button" class="button button-secondary" data-filter-refresh>Refresh preview</button>
+  </header>
+  <p class="filter-preview-status muted" role="status" data-filter-preview-status></p>
+  <div data-filter-preview></div>
+</section>
+<dialog class="confirm-dialog tag-dialog" data-filter-tags-dialog aria-labelledby="filter-tags-title">
+  <div class="tag-dialog-content">
+    <h2 id="filter-tags-title">Add tags</h2>
+    <include href="components/_tag_search.html" />
+    <button type="button" class="button button-secondary" data-filter-create-tag hidden></button>
+    <div class="confirm-dialog-actions"><button type="button" class="button button-secondary"
+        data-filter-close>Done</button></div>
+  </div>
+</dialog>
+<dialog class="confirm-dialog" data-filter-actions-dialog aria-labelledby="filter-actions-title">
+  <div class="tag-dialog-content">
+    <h2 id="filter-actions-title">Choose a custom action</h2>
+    <div class="filter-action-options">
+      <button type="button" class="button button-secondary" data-filter-action="" aria-pressed="false">No
+        action</button>
+      <repeat group="{{ @filterActions }}" value="{{ @action }}">
+        <button type="button" class="button button-secondary" data-filter-action="{{ @action.id }}"
+          aria-pressed="false"><i class="glyph glyph-action"
+            aria-hidden="true"></i><span>{{ @action.name }}</span></button>
+      </repeat>
+    </div>
+    <div class="confirm-dialog-actions"><button type="button" class="button button-secondary"
+        data-filter-close>Cancel</button></div>
+  </div>
+</dialog>
+<script type="module" src="/assets/js/filters.js?v=6"></script>

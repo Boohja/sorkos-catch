@@ -5,8 +5,10 @@
     <p id="action-dialog-description">Choose an action for this capture.</p>
     <div class="action-dialog-options">
       <repeat group="{{ @availableActions }}" value="{{ @action }}">
-        <form method="post" action="/captures/{{ urlencode(@capture.id) }}/actions/{{ urlencode(@action.id) }}"><input
-            type="hidden" name="_csrf" value="{{ @csrf }}"><button type="submit"><i class="glyph glyph-action"
+        <form method="post"
+          data-action-inputs="{{ htmlspecialchars(json_encode(@action.inputs), ENT_QUOTES, 'UTF-8') }}"
+          action="/captures/{{ urlencode(@capture.id) }}/actions/{{ urlencode(@action.id) }}"><input type="hidden"
+            name="_csrf" value="{{ @csrf }}"><button type="submit"><i class="glyph glyph-action"
               aria-hidden="true"></i><span>{{ @action.name }}</span></button></form>
       </repeat>
     </div>

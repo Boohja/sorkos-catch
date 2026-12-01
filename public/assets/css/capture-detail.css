@@ -180,7 +180,7 @@
   height: 16px;
   margin: 0 0 0 6px;
   padding: 0;
-  accent-color: var(--primary);
+  accent-color: var(--secondary);
   cursor: pointer
 }
 
@@ -382,6 +382,16 @@
   display: block;
   margin-top: 4px;
   color: var(--muted)
+}
+
+.capture-filter-values {
+  display: grid;
+  gap: 8px
+}
+
+.capture-filter-value-label {
+  display: block;
+  font-size: 12px
 }
 
 .capture-metadata .metadata-email-address {

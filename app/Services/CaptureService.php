@@ -15,7 +15,7 @@ use InvalidArgumentException;
 
 final class CaptureService
 {
-    public function __construct(private readonly Database $database, private readonly CaptureValidator $validator, private readonly UploadService $uploads, private readonly ?RemoteContentService $remote = null)
+    public function __construct(private readonly Database $database, private readonly CaptureValidator $validator, private readonly UploadService $uploads, private readonly ?RemoteContentService $remote = null, private readonly ?FilterService $filters = null, private readonly ?CaptureRepository $captures = null)
     {
     }
     public function create(string $userId, array $input, array $files = [], ?string $clientId = null): array
@@ -31,7 +31,7 @@ final class CaptureService
         unset($metadata[CaptureProcessing::CAPTIONS], $metadata['tiktok_captions']);
         $source = (string)($input['source'] ?? 'web');
         $url = trim((string)($input['url'] ?? ''));
-        $repo = new CaptureRepository($this->database->connection());
+        $repo = $this->captures ?? new CaptureRepository($this->database->connection());
         if ($existing = $repo->findByClientId((string) $input['client_capture_id'], $userId)) {
             return ['capture' => $existing, 'created' => false];
         }
@@ -91,9 +91,11 @@ final class CaptureService
             $this->database->transaction(function () use ($repo, &$data, $files, $id, &$stored, $remoteImage, $url) {
                 $data['catch_number'] = $repo->nextCatchNumber($data['user_id']);
                 $repo->insert($data);
+                $jobs = new CaptureJobRepository($this->database->connection());
                 if ($this->remote && $this->isHttpUrl($url)) {
-                    (new CaptureJobRepository($this->database->connection()))->enqueueLink($id);
+                    $jobs->enqueueLink($id);
                 }
+                $jobs->enqueueFilter($id);
                 foreach ($this->normalizeFiles($files) as $file) {
                     $attachment = $this->uploads->store($file, $id);
                     $stored[] = $attachment['storage_name'];
@@ -170,6 +172,21 @@ final class CaptureService
             } catch (\Throwable $error) {
                 ++$counts['failed'];
                 error_log('Capture processing failed for ' . $item['capture_id'] . ': ' . $error::class);
+            }
+        }
+        if ($this->filters) {
+            foreach ($jobs->dueFilters() as $item) {
+                if (microtime(true) >= $deadline) {
+                    break;
+                }
+                try {
+                    $processed = $this->filters->process($jobs, $item['capture_id'], $item['user_id']);
+                    $counts['processed'] += (int) ($processed !== null);
+                    $counts['updated'] += (int) ($processed === true);
+                } catch (\Throwable $error) {
+                    ++$counts['failed'];
+                    error_log('Capture filters failed for ' . $item['capture_id'] . ': ' . $error::class);
+                }
             }
         }
         return $counts;

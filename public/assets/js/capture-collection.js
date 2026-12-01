@@ -22,7 +22,7 @@ function renderEmpty(root) {
   root.append(empty);
 }
 
-function syncCollection(root = collection()) {
+function syncCollection(root = collection(), inboxChange = 0, inboxCount = null) {
   if (!root) return;
 
   const total = captureItems(root).length;
@@ -37,8 +37,12 @@ function syncCollection(root = collection()) {
   if (total === 0) renderEmpty(root);
   else root.querySelector('.empty-state')?.remove();
 
+  if (root.dataset.inboxCount !== undefined) {
+    const nextCount = Number.isInteger(inboxCount) ? inboxCount : Number(root.dataset.inboxCount) + inboxChange;
+    root.dataset.inboxCount = String(Math.max(0, nextCount));
+  }
   document.dispatchEvent(new CustomEvent('capture:collection-changed', {
-    detail: { total },
+    detail: { total, inboxCount: root.dataset.inboxCount === undefined ? total : Number(root.dataset.inboxCount) },
   }));
 }
 
@@ -82,7 +86,7 @@ async function transition(ids, change = {}) {
   const idSet = new Set(ids);
   const departing = captureItems(root).filter((item) => idSet.has(item.dataset.captureId));
   await Promise.all(departing.map(animateRemoval));
-  syncCollection(root);
+  syncCollection(root, -departing.length);
   window.Catch?.clearCaptureSelection?.();
 }
 
@@ -99,7 +103,7 @@ function insert(html) {
 
   root.querySelector('.empty-state')?.remove();
   root.prepend(item);
-  syncCollection(root);
+  syncCollection(root, 1);
   document.dispatchEvent(new CustomEvent('capture:collection-inserted', {
     detail: { item },
   }));
@@ -175,6 +179,7 @@ export function initCaptureCollection() {
       if (!response.ok || !contentType.includes('application/json')) return;
       const result = await response.json();
       if (Array.isArray(result.html)) result.html.forEach(insert);
+      if (Number.isInteger(result.inbox_count)) syncCollection(root, 0, result.inbox_count);
       if (Number.isInteger(result.cursor)) root.dataset.capturePollAfter = String(result.cursor);
     } catch {
       // Polling is deliberately silent; the next interval retries.

@@ -1,0 +1,12 @@
+<label class="tag-dialog-field"><span class="sr-only">Filter tags</span><input type="search" maxlength="100"
+    autocomplete="off" placeholder="Filter tags" data-tag-filter></label>
+<section class="tag-dialog-section" aria-label="All tags">
+  <h3>All tags</h3>
+  <div class="tag-dialog-options" data-tag-options>
+    <repeat group="{{ @availableTags }}" value="{{ @availableTag }}">
+      <button class="tag-dialog-option" type="button" data-add-tag data-tag-id="{{ @availableTag.id }}"
+        data-tag-name="{{ @availableTag.name }}"><span>{{ @availableTag.name }}</span></button>
+    </repeat>
+  </div>
+  <p class="tag-dialog-empty" data-tag-no-results hidden>No matching tags.</p>
+</section>

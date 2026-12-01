@@ -10,6 +10,50 @@
   display: none
 }
 
+.capture-add-desktop {
+  position: fixed;
+  inset-inline-end: max(24px, env(safe-area-inset-right));
+  bottom: calc(24px + var(--capture-footer-overlap, 0px));
+  z-index: 4
+}
+
+.capture-add-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 5px 16px rgb(0 0 0/.24);
+  cursor: pointer
+}
+
+.capture-add-button:hover {
+  background: var(--primary-hover)
+}
+
+.capture-add-button:active {
+  background: var(--primary-active)
+}
+
+.capture-add-button::before,
+.capture-add-button::after {
+  content: "";
+  grid-area: 1 / 1;
+  width: 26px;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor
+}
+
+.capture-add-button::after {
+  transform: rotate(90deg)
+}
+
 .site-footer {
   position: relative;
   min-height: 76px;
@@ -109,10 +153,14 @@
   color: #b4b4bd
 }
 
-.app-header nav a:hover,
-.app-header nav a[aria-current=page] {
+.app-header nav a:hover {
   background: #2a2a2e;
   color: #fff
+}
+
+.app-header nav a[aria-current=page] {
+  background: var(--secondary-soft);
+  color: var(--secondary)
 }
 
 .login-brand .brand-presentation {
@@ -261,7 +309,7 @@
     inset: auto 0 0;
     z-index: 10;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     min-height: calc(var(--mobile-tab-bar-height) + env(safe-area-inset-bottom));
     padding: 5px max(10px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(10px, env(safe-area-inset-left));
     border-top: 1px solid #303036;
@@ -269,6 +317,21 @@
     box-shadow: 0 -8px 24px rgb(0 0 0/.16);
     transform: translateY(0);
     transition: transform .22s cubic-bezier(.22, 1, .36, 1), opacity .16s ease
+  }
+
+  .capture-add-desktop {
+    display: none
+  }
+
+  .mobile-tab-bar-with-capture {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) 60px repeat(2, minmax(0, 1fr));
+    padding-inline: max(10px, env(safe-area-inset-left), env(safe-area-inset-right))
+  }
+
+  .mobile-tab-bar .capture-add-button {
+    width: 52px;
+    height: 52px;
+    place-self: center
   }
 
   body[data-mobile-nav-hidden=true] .mobile-tab-bar {
@@ -294,12 +357,13 @@
     -webkit-tap-highlight-color: transparent
   }
 
-  .mobile-tab-bar a[aria-current=page] {
-    color: #fbbf24
-  }
-
   .mobile-tab-bar a:active {
     background: #27272a
+  }
+
+  .mobile-tab-bar a[aria-current=page] {
+    background: var(--secondary-soft);
+    color: var(--secondary)
   }
 
   .mobile-tab-bar a:focus-visible {
@@ -309,6 +373,13 @@
 
   .mobile-tab-bar .glyph {
     font-size: 20px
+  }
+
+  .mobile-filter-icon {
+    width: 18px;
+    height: 18px;
+    background: currentColor;
+    clip-path: polygon(0 10%, 100% 10%, 61% 58%, 61% 82%, 40% 95%, 40% 58%)
   }
 
   .site-footer {

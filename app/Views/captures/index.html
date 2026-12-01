@@ -12,19 +12,23 @@
   <div class="sync-summary" data-sync-summary>Everything synced</div>
 </header>
 <check if="{{ @status=='inbox' }}">
-  <section class="capture-composer" aria-labelledby="capture-title">
+  <dialog id="capture-composer" class="capture-composer" data-capture-composer aria-labelledby="capture-title">
+    <button class="icon-button capture-composer-close" type="button" aria-label="Close capture form" data-close-capture>
+      <span aria-hidden="true">×</span>
+    </button>
     <form method="post" action="/captures" enctype="multipart/form-data" data-capture-form><input type="hidden"
         name="_csrf" value="{{ @csrf }}"><input type="hidden" name="client_capture_id" value=""><input type="hidden"
         name="type" value="text">
       <h2 id="capture-title">What do you want to capture?</h2><label class="sr-only" for="capture-text">Text or
-        URL</label><textarea id="capture-text" name="text" rows="3" placeholder="Thought, task, or link…"></textarea>
+        URL</label><textarea id="capture-text" name="text" rows="3" autofocus
+        placeholder="Thought, task, or link…"></textarea>
       <ul class="composer-attachments" data-composer-attachments aria-label="Selected files" hidden></ul>
       <p class="composer-status" data-capture-form-status role="status" aria-live="polite"></p>
       <div class="composer-actions"><label class="file-button"><input type="file" name="attachments[]" multiple
             accept="image/*,.pdf,.txt,audio/*"><span>Add file</span></label><button class="button button-primary"
           type="submit">Save</button></div>
     </form>
-  </section>
+  </dialog>
 </check>
 <nav class="filter-tabs" aria-label="Capture views"><a href="/inbox" <check if="{{ @status=='inbox' }}">
     aria-current="page"</check>><i class="glyph glyph-inbox" aria-hidden="true"></i>Inbox</a><a href="/archive" <check

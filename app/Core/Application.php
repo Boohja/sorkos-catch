@@ -17,6 +17,7 @@ use Catch\Controllers\Web\CaptureController as WebCaptures;
 use Catch\Controllers\Web\CliAuthController;
 use Catch\Controllers\Web\ComingSoonController;
 use Catch\Controllers\Web\DeviceController;
+use Catch\Controllers\Web\FilterController;
 use Catch\Controllers\Web\HelpController;
 use Catch\Controllers\Web\PairController;
 use Catch\Controllers\Web\TagController;
@@ -26,6 +27,8 @@ use Catch\Repositories\CliAuthRepository;
 use Catch\Repositories\DeviceRepository;
 use Catch\Repositories\EmailImportRepository;
 use Catch\Repositories\EmailInboxRepository;
+use Catch\Repositories\FilterRepository;
+use Catch\Repositories\PrsmSettingsRepository;
 use Catch\Repositories\TagRepository;
 use Catch\Repositories\TargetRepository;
 use Catch\Repositories\UserRepository;
@@ -38,7 +41,9 @@ use Catch\Services\EmailContentSanitizer;
 use Catch\Services\EmailImporter;
 use Catch\Services\EmailImportRunner;
 use Catch\Services\EmailMessageReader;
+use Catch\Services\FilterService;
 use Catch\Services\GenericWebhookClient;
+use Catch\Services\PrsmMetrics;
 use Catch\Services\PrsmTaskClient;
 use Catch\Services\RemoteContentService;
 use Catch\Services\SecretBox;
@@ -74,19 +79,25 @@ final class Application
         $users = new UserRepository($pdo);
         $secretBox = new SecretBox($config);
         $devices = new DeviceRepository($pdo, $secretBox);
-        $captures = new CaptureRepository($pdo);
+        $prsm = new PrsmTaskClient($config);
+        $prsmSettings = new PrsmSettingsRepository($pdo, $secretBox);
+        $prsmMetrics = new PrsmMetrics($prsmSettings, $prsm);
+        $captures = new CaptureRepository($pdo, $prsmMetrics);
         $tags = new TagRepository($pdo);
-        $targets = new TargetRepository($pdo, $secretBox);
+        $targets = new TargetRepository($pdo, $secretBox, $prsmSettings);
         $actions = new ActionRepository($pdo);
         $auth = new AuthService($users, $config);
         $csrf = new Csrf();
         $access = new AccessPolicy($config);
         $uploads = new UploadService($config, $this->root . '/storage/uploads');
         $remote = new RemoteContentService((int)$config->get('uploads.max_bytes', 15728640));
-        $service = new CaptureService($db, new CaptureValidator(), $uploads, $remote);
         $captureDebug = new CaptureDebugService($pdo, $config);
         $webhooks = new GenericWebhookClient($config);
-        $executor = new ActionExecutor($actions, $targets, $captures, $tags, new PrsmTaskClient($config), $webhooks, $users);
+        $executor = new ActionExecutor($actions, $targets, $captures, $tags, $prsm, $webhooks, $users);
+        $filters = new FilterRepository($pdo);
+        $filterService = new FilterService($db, $filters, $captures, $tags, $executor, $users);
+        $service = new CaptureService($db, new CaptureValidator(), $uploads, $remote, $filterService, $captures);
+        $filterController = new FilterController($view, $auth, $csrf, $filters, $tags, $devices, $actions, $filterService);
         $currentUser = $auth->user();
         if ($currentUser && !$access->allowsUser($currentUser)) {
             $auth->logout();
@@ -117,6 +128,8 @@ final class Application
             $captures,
             $config,
             $csrf,
+            $prsmSettings,
+            $prsmMetrics,
         );
         $comingSoon = new ComingSoonController($view, $auth, $csrf);
         $web = new WebCaptures($view, $auth, $captures, $tags, $actions, $service, $captureDebug, $csrf, $this->root . '/storage/uploads', $webClientId);
@@ -161,9 +174,10 @@ final class Application
         $f3->route('GET /auth/callback', [$authController,'callback']);
         $f3->route('POST /logout', [$authController,'logout']);
         $f3->route('GET /cron/import-mail', [$emailImport, 'run']);
-        $f3->route('GET /cron/process-captures', [new CaptureProcessingController($config, $service), 'run']);
+        $f3->route('GET /cron/process-captures', [new CaptureProcessingController($config, $service, $captures, $prsmMetrics), 'run']);
         $f3->route('GET /profile', [$accountController, 'profile']);
         $f3->route('GET /settings', [$accountController, 'settings']);
+        $f3->route('POST /settings/prsm', [$accountController, 'savePrsmToken']);
         $f3->route('GET /settings/devices', [$accountController, 'devices']);
         $f3->route('POST /settings/devices', [$deviceController, 'createPhysical']);
         $f3->route('GET /settings/email', [$accountController, 'email']);
@@ -178,9 +192,16 @@ final class Application
         $f3->route('GET /settings/targets/@target/edit', [$automationController, 'editTarget']);
         $f3->route('POST /settings/targets/@target/edit', [$automationController, 'updateTarget']);
         $f3->route('POST /settings/targets/@target/delete', [$automationController, 'deleteTarget']);
-        $f3->route('GET /settings/actions', [$automationController, 'actions']);
+        $f3->route('GET /actions', [$automationController, 'actions']);
+        $f3->route('GET /actions/new', [$automationController, 'newAction']);
+        $f3->route('POST /actions', [$automationController, 'createAction']);
+        $f3->route('GET /actions/@action/edit', [$automationController, 'editAction']);
+        $f3->route('POST /actions/@action/edit', [$automationController, 'updateAction']);
+        $f3->route('POST /actions/@action/delete', [$automationController, 'deleteAction']);
+        $f3->route('GET /settings/actions', fn () => \Catch\Http\Response::redirect('/actions'));
         $f3->route('POST /settings/actions', [$automationController, 'createAction']);
-        $f3->route('GET /settings/actions/@action/edit', [$automationController, 'editAction']);
+        $f3->route('GET /settings/actions/@action/edit', fn (\Base $f3, array $params) =>
+            \Catch\Http\Response::redirect('/actions/' . rawurlencode((string) $params['action']) . '/edit'));
         $f3->route('POST /settings/actions/@action/edit', [$automationController, 'updateAction']);
         $f3->route('POST /settings/actions/@action/delete', [$automationController, 'deleteAction']);
         $f3->route('GET /inbox', [$web,'index']);
@@ -202,6 +223,14 @@ final class Application
         $f3->route('POST /captures/@id/restore', [$web,'restore']);
         $f3->route('POST /captures/@id/delete', [$web,'delete']);
         $f3->route('POST /captures/@id/actions/@action', [$automationController, 'execute']);
+        $f3->route('GET /filters', [$filterController, 'index']);
+        $f3->route('GET /filters/new', [$filterController, 'editor']);
+        $f3->route('GET /filters/@id/edit', [$filterController, 'editor']);
+        $f3->route('POST /filters', [$filterController, 'save']);
+        $f3->route('POST /filters/preview', [$filterController, 'preview']);
+        $f3->route('POST /filters/@id/edit', [$filterController, 'save']);
+        $f3->route('POST /filters/@id/toggle', [$filterController, 'toggle']);
+        $f3->route('POST /filters/@id/delete', [$filterController, 'delete']);
         $f3->route('GET /tags', [$tagController,'index']);
         $f3->route('POST /tags', [$tagController,'create']);
         $f3->route('GET /tags/@tag/edit', [$tagController,'edit']);

@@ -1,0 +1,32 @@
+<header class="page-heading filter-page-heading">
+  <div>
+    <h1>Actions</h1>
+    <p>Send captures to a target and choose what happens next.</p>
+  </div>
+  <a class="button button-primary" href="/actions/new">New action</a>
+</header>
+<check if="{{ @actions }}">
+  <true>
+    <ul class="filter-list" aria-label="Saved actions">
+      <repeat group="{{ @actions }}" value="{{ @action }}">
+        <li class="filter-list-item">
+          <div class="filter-list-copy">
+            <h2><a href="/actions/{{ urlencode(@action.id) }}/edit">{{ @action.name }}</a></h2>
+            <p class="muted filter-list-summary">{{ count(@action.steps) }}
+              {{ count(@action.steps) == 1 ? 'step' : 'steps' }}
+              <check if="{{ @action.inputs }}"> · {{ count(@action.inputs) }}
+                {{ count(@action.inputs) == 1 ? 'custom input' : 'custom inputs' }}
+              </check>
+            </p>
+          </div>
+        </li>
+      </repeat>
+    </ul>
+  </true>
+  <false>
+    <div class="empty-state filter-empty">
+      <h2>No actions yet</h2>
+      <p>Create an action to run it from a capture or use it in a filter.</p>
+    </div>
+  </false>
+</check>

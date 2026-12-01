@@ -64,7 +64,8 @@
   font-size: 12px;
 }
 
-.preference-settings select {
+.preference-settings select,
+.preference-settings input[type="password"] {
   grid-column: 2;
   grid-row: 2;
   width: 100%;
@@ -72,6 +73,17 @@
   border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--surface);
+}
+
+.preference-settings input[type="password"] {
+  min-width: 0;
+  padding-right: 11px;
+}
+
+.preference-settings .automation-form-actions {
+  grid-column: 2;
+  flex-wrap: wrap;
+  margin-top: 5px;
 }
 
 .preference-status {
@@ -375,8 +387,117 @@
   background: var(--surface);
 }
 
-.action-create-form {
-  grid-template-columns: repeat(2, minmax(180px, 1fr));
+.action-field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.action-identity {
+  margin-bottom: 4px;
+}
+
+.action-editor .action-identity label>span {
+  color: var(--text);
+  font-size: .875rem;
+}
+
+.action-input-settings h2 small {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.action-input-list,
+.action-input-choices,
+.action-input-choices>div {
+  display: grid;
+  gap: 10px;
+}
+
+.action-input-list:empty {
+  display: none;
+}
+
+.action-input-step,
+.action-input-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.action-input-step {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.action-input-step legend {
+  padding-inline: 5px;
+  color: var(--secondary);
+}
+
+.action-input-description,
+.action-input-choices,
+.action-input-step>[data-input-remove] {
+  grid-column: 1 / -1;
+}
+
+.action-input-choices .button {
+  justify-self: start;
+}
+
+.action-input-choice {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+}
+
+.action-input-remove {
+  width: 42px;
+  height: 42px;
+  justify-self: end;
+}
+
+.action-input-remove:hover {
+  color: var(--danger);
+}
+
+@media (max-width: 540px) {
+  .action-field-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.action-delete-form {
+  margin-top: 20px;
+}
+
+.action-prompt-value {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.action-prompt-value>input,
+.action-prompt-value>textarea,
+.action-prompt-value>select {
+  width: 100%;
+}
+
+.action-prompt-value label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.action-prompt-value input[type="checkbox"] {
+  flex: none;
+}
+
+.action-prompt-value~.confirm-dialog-actions {
+  flex-wrap: wrap;
 }
 
 .target-create-form {
@@ -403,31 +524,38 @@
   color: var(--muted);
 }
 
-.automation-create-form label {
+.automation-create-form label,
+.action-editor label {
   display: grid;
   gap: 7px;
   min-width: 0;
 }
 
-.automation-create-form label>span {
+.automation-create-form label>span,
+.action-editor label>span {
   color: var(--muted);
   font-size: 13px;
   font-weight: 700;
 }
 
-.automation-create-form label small {
+.automation-create-form label small,
+.action-editor label small {
   font-weight: 500;
 }
 
 .automation-create-form input,
 .automation-create-form select,
-.automation-create-form textarea {
+.automation-create-form textarea,
+.action-editor input,
+.action-editor select,
+.action-editor textarea {
   width: 100%;
   min-width: 0;
   min-height: 42px;
 }
 
-.automation-create-form textarea {
+.automation-create-form textarea,
+.action-editor .automation-body-template textarea {
   resize: vertical;
   font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   font-size: 13px;
@@ -435,7 +563,8 @@
   tab-size: 2;
 }
 
-.automation-create-form [hidden] {
+.automation-create-form [hidden],
+.action-editor [hidden] {
   display: none;
 }
 
@@ -470,20 +599,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.webhook-template-fields {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  padding: 20px 0;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-}
-
-.webhook-template-fields[hidden] {
-  display: none;
 }
 
 .webhook-content-type {
@@ -534,30 +649,26 @@
   font-size: 12px;
 }
 
-.automation-create-form .automation-check {
+.action-editor .automation-check {
   display: flex;
   align-items: center;
   gap: 9px;
   width: fit-content;
 }
 
-.automation-create-form .automation-check[hidden] {
+.action-editor .automation-check[hidden] {
   display: none;
 }
 
-.automation-create-form .automation-check input {
+.action-editor .automation-check input {
   width: 18px;
   min-height: 18px;
   margin: 0;
 }
 
-.automation-create-form .automation-check>span {
+.action-editor .automation-check>span {
   color: var(--text);
   font-weight: 600;
-}
-
-.action-create-form .button {
-  justify-self: start;
 }
 
 .automation-list {
@@ -606,7 +717,11 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--success);
+  background: currentColor;
+}
+
+.automation-status.is-unconfigured {
+  color: var(--muted);
 }
 
 .automation-empty {
@@ -669,7 +784,6 @@
   }
 
   .automation-create-form,
-  .action-create-form,
   .target-create-form {
     grid-template-columns: minmax(0, 1fr);
     padding: 20px;
@@ -679,12 +793,7 @@
     grid-column: 1;
   }
 
-  .webhook-template-fields {
-    padding: 18px 0;
-  }
-
-  .automation-create-form .button,
-  .action-create-form .button {
+  .automation-create-form .button {
     width: 100%;
   }
 
@@ -771,7 +880,9 @@
   }
 
   .preference-settings label,
-  .preference-settings select {
+  .preference-settings select,
+  .preference-settings input[type="password"],
+  .preference-settings .automation-form-actions {
     grid-column: 1;
     grid-row: auto;
   }

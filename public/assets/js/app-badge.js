@@ -94,8 +94,9 @@ export function initAppBadge() {
     return;
   }
 
-  updateAppBadge(inbox.querySelectorAll('article.capture-item[data-capture-id]').length, true);
+  const initialCount = inbox.dataset.inboxCount ?? inbox.querySelectorAll('article.capture-item[data-capture-id]').length;
+  updateAppBadge(Number(initialCount), true);
   document.addEventListener('capture:collection-changed', (event) => {
-    updateAppBadge(event.detail?.total, true);
+    updateAppBadge(event.detail?.inboxCount, true);
   });
 }

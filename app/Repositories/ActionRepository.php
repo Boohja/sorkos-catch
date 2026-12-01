@@ -141,6 +141,13 @@ final class ActionRepository
             $steps[] = $step;
         }
         $action['steps'] = $steps;
+        $action['inputs'] = [];
+        foreach ($steps as $step) {
+            if ($step['type'] === 'send_capture_to_target' && isset($step['config']['inputs'])) {
+                $action['inputs'] = $step['config']['inputs'];
+                break;
+            }
+        }
 
         return $action;
     }

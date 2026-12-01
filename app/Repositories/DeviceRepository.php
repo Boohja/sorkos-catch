@@ -19,6 +19,13 @@ final class DeviceRepository
     {
     }
 
+    public function physicalDeviceOptions(string $userId): array
+    {
+        $query = $this->db->prepare('SELECT id, name FROM catch_devices WHERE user_id = :user ORDER BY name, id');
+        $query->execute(['user' => $userId]);
+        return $query->fetchAll(PDO::FETCH_KEY_PAIR);
+    }
+
     public function physicalDevices(string $userId): array
     {
         $query = $this->db->prepare(

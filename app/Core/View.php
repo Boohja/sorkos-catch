@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Catch\Core;
 
 use Catch\Services\BrowserInfo;
+use Catch\Support\CaptureFilter;
 use Catch\Support\CaptureProcessing;
 use Catch\Support\CaptureTitle;
 use DateTimeImmutable;
@@ -76,7 +77,7 @@ final class View
             'bulkFormId' => '','debugRequestHeading' => 'Incoming capture requests','debugRequestCard' => false,
             'isShareTarget' => false,'captureUrl' => '','shareError' => '','enableLaterDialog' => false,
             'enableMoveDialog' => false,'enableActionDialog' => false,
-            'capturePoll' => false,
+            'capturePoll' => false,'inboxCount' => null,'prsmConnected' => false,
             'targets' => [],'actions' => [],'availableActions' => [],'prsmBaseUrl' => '',
             'webhookMethods' => [],'webhookContentTypes' => [],'webhookVariables' => [],
             'webhookDefaultJson' => '','webhookDefaultText' => '','webhookDefaultMultipart' => '',
@@ -340,7 +341,22 @@ final class View
         $previewAuthor = trim((string) ($linkPreview['author_name'] ?? ''));
         $trashExpires = $isTrashed ? date('Y-m-d H:i:s', strtotime((string) $capture['deleted_at'] . ' UTC +30 days')) : '';
 
+        $filterMetadata = [];
+        foreach (CaptureFilter::fieldValues($capture) as $field => $values) {
+            $entries = [];
+            foreach ($values as $label => $value) {
+                if ($value !== '') {
+                    $entries[] = [
+                        'label' => is_string($label) ? $label : '',
+                        'value' => $field === 'content' && mb_strlen($value) > 160 ? mb_substr($value, 0, 160) . "\u{2026}" : $value,
+                    ];
+                }
+            }
+            $filterMetadata[] = ['field' => CaptureFilter::FIELDS[$field], 'entries' => $entries];
+        }
+
         $capture['view'] += [
+            'filterMetadata' => $filterMetadata,
             'metadata' => $metadata,'utcCreatedAt' => $this->utc((string) $capture['created_at']),'isTrashed' => $isTrashed,
             'textHtml' => nl2br(htmlspecialchars((string) $capture['text'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')),
             'extractedTextHtml' => nl2br(htmlspecialchars((string) $capture['extracted_text'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')),

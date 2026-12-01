@@ -1,13 +1,12 @@
+import { initTagSearch } from "./tag-search.js?v=1";
+
 export function initCaptureTags() {
   const dialog = document.querySelector('[data-tag-dialog]');
   const detail = document.querySelector('[data-capture-detail]');
   if (!dialog || !detail) return;
 
-  const input = dialog.querySelector('[data-tag-filter]');
   const assigned = dialog.querySelector('[data-assigned-tags]');
-  const options = dialog.querySelector('[data-tag-options]');
   const empty = dialog.querySelector('[data-tag-empty]');
-  const noResults = dialog.querySelector('[data-tag-no-results]');
   const headingTags = detail.querySelector('[data-heading-tags]');
   const csrf = dialog.querySelector('[data-tag-csrf]')?.value || '';
 
@@ -15,17 +14,11 @@ export function initCaptureTags() {
   const assignedIds = () => new Set(
     Array.from(assigned?.querySelectorAll('[data-tag-id]') || []).map((tag) => tag.dataset.tagId),
   );
+  const search = initTagSearch(dialog, option => assignedIds().has(option.dataset.tagId));
+  const { input, options } = search;
   const sync = () => {
-    const selected = assignedIds();
-    const term = (input?.value || '').trim().toLocaleLowerCase();
-    let visible = 0;
-    options?.querySelectorAll('[data-add-tag]').forEach((option) => {
-      const matches = !term || option.dataset.tagName.toLocaleLowerCase().includes(term);
-      option.hidden = selected.has(option.dataset.tagId) || !matches;
-      if (!option.hidden) visible += 1;
-    });
-    if (empty) empty.hidden = selected.size > 0;
-    if (noResults) noResults.hidden = visible > 0;
+    search.sync();
+    if (empty) empty.hidden = assignedIds().size > 0;
   };
   const request = async (url, data) => {
     const response = await fetch(url, {
@@ -71,7 +64,6 @@ export function initCaptureTags() {
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) dialog.close();
   });
-  input?.addEventListener('input', sync);
   options?.addEventListener('click', async (event) => {
     const option = event.target.closest('[data-add-tag]');
     if (!option) return;

@@ -67,6 +67,8 @@ https://catch.example.com/cron/process-captures?secret=replace-with-your-cron-se
 
 Saving a link queues its preview metadata and thumbnail. Supported TikTok video links also attempt to fetch existing captions. Opening Catch can process a visible capture before cron reaches it. Both paths claim the same job. Temporary fetch failures are retried.
 
+The same cron processes **Filters** for new captures. Link captures are evaluated after their preview and caption processing completes. Filters can add tags and optionally run a Custom Action. Matches apply in descending score order, with older filters first on ties. A matching filter with **Stop** enabled applies its own effects and prevents subsequent filters from applying to the capture. Webhook variables used by the action must resolve for that capture. Each action can be attempted automatically at most once per capture, including when several filters select it.
+
 Users create, copy, and revoke private inbound addresses under **Settings → Email**. Catch stores the generated address directly. Its 16-character lowercase Base32 token contains 80 random bits, which keeps addresses compact while remaining impractical to guess through email delivery. Unknown addresses receive no response.
 
 ## Command-line client

@@ -50,8 +50,8 @@
 }
 
 .choice-option:has(input:checked) {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 1px var(--primary)
+  border-color: var(--secondary);
+  box-shadow: 0 0 0 1px var(--secondary)
 }
 
 .choice-option input {
@@ -201,9 +201,9 @@
 }
 
 .setup-progress .is-active span {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: var(--on-primary)
+  border-color: var(--secondary);
+  background: var(--secondary-soft);
+  color: var(--secondary)
 }
 
 .setup-progress .is-complete span {
@@ -265,8 +265,8 @@
 }
 
 .setup-choice:has(input:checked) {
-  border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 7%, var(--surface))
+  border-color: var(--secondary);
+  background: color-mix(in srgb, var(--secondary) 7%, var(--surface))
 }
 
 .setup-choice:has(input:focus-visible),
@@ -433,7 +433,7 @@
 }
 
 .method-choice:has(input:checked) {
-  background: color-mix(in srgb, var(--primary) 7%, transparent)
+  background: color-mix(in srgb, var(--secondary) 7%, transparent)
 }
 
 .choice-arrow {
@@ -479,8 +479,8 @@
   width: 46px;
   height: 46px;
   border-radius: 12px;
-  background: var(--primary);
-  color: var(--on-primary)
+  background: var(--secondary-soft);
+  color: var(--secondary)
 }
 
 .result-mark:before {
@@ -740,7 +740,7 @@
 }
 
 .connection-status-setup>span {
-  background: var(--primary)
+  background: var(--secondary)
 }
 
 .device-detail-heading {
@@ -794,8 +794,8 @@
 
 .pairing-step-active>span,
 .pairing-step-waiting>span {
-  background: var(--primary);
-  color: var(--on-primary)
+  background: var(--secondary-soft);
+  color: var(--secondary)
 }
 
 .pairing-step h2 {
@@ -860,7 +860,7 @@
   width: 16px;
   height: 16px;
   border: 2px solid var(--border);
-  border-top-color: var(--primary);
+  border-top-color: var(--secondary);
   border-radius: 50%;
   animation: device-spin .9s linear infinite
 }
@@ -1111,8 +1111,8 @@
 .endpoint span {
   padding: 4px 7px;
   border-radius: 6px;
-  background: var(--primary);
-  color: var(--on-primary);
+  background: var(--secondary-soft);
+  color: var(--secondary);
   font-size: 11px;
   font-weight: 850
 }
@@ -1487,7 +1487,7 @@
 .identity-icon-picker label:has(input:checked) {
   background: var(--surface-muted);
   color: var(--accent);
-  box-shadow: inset 0 -2px var(--primary)
+  box-shadow: inset 0 -2px var(--secondary)
 }
 
 .identity-icon-picker label:has(input:focus-visible) {
@@ -1642,8 +1642,8 @@
   width: 52px;
   height: 52px;
   border-radius: 12px;
-  background: var(--primary);
-  color: var(--on-primary);
+  background: var(--secondary-soft);
+  color: var(--secondary);
   font-size: 30px
 }
 

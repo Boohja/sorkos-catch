@@ -16,6 +16,7 @@ final class TargetRepository
     public function __construct(
         private readonly PDO $db,
         private readonly SecretBox $secrets,
+        private readonly ?PrsmSettingsRepository $prsmSettings = null,
     ) {
     }
 
@@ -43,16 +44,11 @@ final class TargetRepository
         return $this->hydrate($target, $withSecrets);
     }
 
-    public function createPrsmTask(string $userId, string $token): array
+    public function createPrsmTask(string $userId, string $token = ''): array
     {
-        $token = trim($token);
-        if ($token === '' || mb_strlen($token) > 4096) {
-            throw new InvalidArgumentException('Enter a valid Prsm API token.');
-        }
-
         $id = Id::uuid();
         $config = json_encode(
-            ['token_encrypted' => $this->secrets->encrypt($token)],
+            (object) $this->prsmTaskConfig($token),
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES,
         );
         $query = $this->db->prepare(<<<'SQL'
@@ -66,22 +62,18 @@ final class TargetRepository
 
     public function updatePrsmTask(string $id, string $userId, string $token): ?array
     {
-        $target = $this->find($id, $userId, true);
+        $target = $this->find($id, $userId);
         if (!$target || $target['type'] !== 'prsm_task') {
             return null;
         }
-        $token = trim($token);
-        if ($token === '') {
-            $token = (string) ($target['config']['token'] ?? '');
-        }
-        if ($token === '' || mb_strlen($token) > 4096) {
-            throw new InvalidArgumentException('Enter a valid Prsm API token.');
-        }
-        $this->updateRecord($id, $userId, 'Prsm', [
-            'token_encrypted' => $this->secrets->encrypt($token),
-        ]);
+        $this->updateRecord($id, $userId, 'Prsm', $this->prsmTaskConfig($token));
 
         return $this->find($id, $userId);
+    }
+
+    private function prsmTaskConfig(string $token): array
+    {
+        return trim($token) === '' ? [] : ['token_encrypted' => PrsmSettingsRepository::encryptToken($this->secrets, $token)];
     }
 
     public function createGenericWebhook(
@@ -165,8 +157,12 @@ final class TargetRepository
             'generic_webhook' => 'Generic Endpoint',
             default => 'Unknown target',
         };
+        if ($target['type'] === 'prsm_task') {
+            $target['has_token_override'] = !empty($target['config']['token_encrypted']);
+        }
         $target['configured'] = match ((string) $target['type']) {
-            'prsm_task' => !empty($target['config']['token_encrypted']),
+            'prsm_task' => $target['has_token_override']
+                || ($this->prsmSettings?->hasToken($target['user_id']) ?? false),
             'generic_webhook' => ($target['config']['auth']['type'] ?? 'none') === 'none'
                 || !empty($target['config']['secret_encrypted']),
             default => false,
@@ -184,6 +180,9 @@ final class TargetRepository
                 $key = ((string) $target['type']) === 'prsm_task' ? 'token' : 'secret';
                 $target['config'][$key] = $this->secrets->decrypt($encrypted);
             }
+        }
+        if ($withSecrets && $target['type'] === 'prsm_task' && !$target['has_token_override']) {
+            $target['config']['token'] = $this->prsmSettings?->token($target['user_id']) ?? '';
         }
         unset($target['config']['token_encrypted'], $target['config']['secret_encrypted']);
         unset($target['config_json']);
@@ -238,7 +237,7 @@ final class TargetRepository
             SQL);
         $query->execute([
             'name' => $name,
-            'config' => json_encode($config, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'config' => json_encode((object) $config, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'id' => $id,
             'user' => $userId,
         ]);

@@ -4,15 +4,26 @@ declare(strict_types=1);
 
 namespace Catch\Repositories;
 
+use Catch\Services\PrsmMetrics;
 use InvalidArgumentException;
 use PDO;
+use PDOStatement;
 use RuntimeException;
 use Throwable;
 
 final class CaptureRepository
 {
-    public function __construct(private readonly PDO $db)
+    public const INBOX_CONDITION = "status = 'inbox' AND deleted_at IS NULL";
+
+    public function __construct(private readonly PDO $db, private readonly ?PrsmMetrics $prsmMetrics = null)
     {
+    }
+
+    public function inboxCount(string $userId): int
+    {
+        $query = $this->db->prepare('SELECT COUNT(*) FROM catch_captures WHERE user_id = :user AND ' . self::INBOX_CONDITION);
+        $query->execute(['user' => $userId]);
+        return (int) $query->fetchColumn();
     }
 
     public function list(string $userId, string $status = 'inbox', int $limit = 100): array
@@ -160,11 +171,13 @@ final class CaptureRepository
     {
         $sql = <<<'SQL'
             SELECT c.*, d.name device_name, d.device_type,
+                physical.id physical_device_id, physical.name physical_device_name,
                 d.client_type device_client_type, d.platform device_platform,
                 d.status device_status, i.id email_inbox_id,
                 i.name email_inbox_name, i.address email_inbox_address
             FROM catch_captures c
             LEFT JOIN catch_clients d ON d.id = c.client_id
+            LEFT JOIN catch_devices physical ON physical.id = d.device_id AND physical.user_id = c.user_id
             LEFT JOIN catch_email_imports e ON e.capture_id = c.id
             LEFT JOIN catch_email_inboxes i ON i.id = e.inbox_id AND i.user_id = c.user_id
             WHERE c.id = :id AND c.user_id = :user
@@ -350,7 +363,7 @@ final class CaptureRepository
                 'inbox', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)
             )
             SQL;
-        $this->db->prepare($sql)->execute($data);
+        $this->writeInbox($this->db->prepare($sql), $data, $data['user_id']);
     }
 
     public function addAttachment(array $data): void
@@ -422,6 +435,43 @@ final class CaptureRepository
         ]);
     }
 
+    public function latestFilterCandidates(string $userId, bool $includeAttachments): iterable
+    {
+        $select = 'SELECT c.id, c.catch_number, c.title, c.text, c.extracted_text, c.url, c.source, c.metadata_json,
+                          physical.id physical_device_id, physical.name physical_device_name
+            FROM catch_captures c
+            LEFT JOIN catch_clients client ON client.id = c.client_id
+            LEFT JOIN catch_devices physical ON physical.id = client.device_id AND physical.user_id = c.user_id
+            WHERE c.user_id = :user AND c.deleted_at IS NULL';
+        $order = ' ORDER BY c.catch_number DESC LIMIT 100';
+        $query = $this->db->prepare($select . $order);
+        $next = $this->db->prepare($select . ' AND c.catch_number < :before' . $order);
+        $query->execute(['user' => $userId]);
+        while ($batch = $query->fetchAll()) {
+            $attachments = [];
+            if ($includeAttachments) {
+                $ids = array_column($batch, 'id');
+                $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+                $attachmentQuery = $this->db->prepare(
+                    "SELECT capture_id, mime_type FROM catch_attachments WHERE kind = 'source' AND capture_id IN ($placeholders)",
+                );
+                $attachmentQuery->execute($ids);
+                foreach ($attachmentQuery->fetchAll() as $attachment) {
+                    $attachments[$attachment['capture_id']][] = $attachment;
+                }
+            }
+            foreach ($batch as $capture) {
+                $capture['attachments'] = $attachments[$capture['id']] ?? [];
+                yield $this->hydrate($capture);
+            }
+            if (count($batch) < 100) {
+                return;
+            }
+            $query = $next;
+            $query->execute(['user' => $userId, 'before' => $capture['catch_number']]);
+        }
+    }
+
     public function processingCapture(string $id, string $userId, bool $lock = false): ?array
     {
         $query = $this->db->prepare(
@@ -451,9 +501,7 @@ final class CaptureRepository
                 AND deleted_at IS NULL
             SQL;
         $query = $this->db->prepare($sql);
-        $query->execute(['status' => $status, 'id' => $id, 'user' => $userId]);
-
-        return $query->rowCount() > 0;
+        return $this->writeInbox($query, ['status' => $status, 'id' => $id, 'user' => $userId], $userId) > 0;
     }
 
     public function trash(string $id, string $userId): bool
@@ -464,9 +512,7 @@ final class CaptureRepository
             WHERE id = :id AND user_id = :user AND deleted_at IS NULL
             SQL;
         $query = $this->db->prepare($sql);
-        $query->execute(['id' => $id, 'user' => $userId]);
-
-        return $query->rowCount() > 0;
+        return $this->writeInbox($query, ['id' => $id, 'user' => $userId], $userId) > 0;
     }
 
     public function trashMany(string $userId, array $ids): int
@@ -481,9 +527,7 @@ final class CaptureRepository
             . 'WHERE user_id = :user AND deleted_at IS NULL '
             . 'AND id IN (' . implode(',', $placeholders) . ')';
         $query = $this->db->prepare($sql);
-        $query->execute($params);
-
-        return $query->rowCount();
+        return $this->writeInbox($query, $params, $userId);
     }
 
     public function archiveMany(string $userId, array $ids): int
@@ -499,9 +543,7 @@ final class CaptureRepository
             . 'WHERE user_id = :user AND status = \'inbox\' AND deleted_at IS NULL '
             . 'AND id IN (' . implode(',', $placeholders) . ')';
         $query = $this->db->prepare($sql);
-        $query->execute($params);
-
-        return $query->rowCount();
+        return $this->writeInbox($query, $params, $userId);
     }
 
     public function later(string $id, string $userId, string $until): bool
@@ -517,9 +559,7 @@ final class CaptureRepository
                 AND status = 'inbox'
                 AND deleted_at IS NULL
             SQL);
-        $query->execute(['later_until' => $until, 'id' => $id, 'user' => $userId]);
-
-        return $query->rowCount() > 0;
+        return $this->writeInbox($query, ['later_until' => $until, 'id' => $id, 'user' => $userId], $userId) > 0;
     }
 
     public function laterMany(string $userId, array $ids, string $until): int
@@ -536,9 +576,7 @@ final class CaptureRepository
             . "WHERE user_id = :user AND status = 'inbox' AND deleted_at IS NULL "
             . 'AND id IN (' . implode(',', $placeholders) . ')';
         $query = $this->db->prepare($sql);
-        $query->execute($params);
-
-        return $query->rowCount();
+        return $this->writeInbox($query, $params, $userId);
     }
 
     public function restore(string $id, string $userId): bool
@@ -551,12 +589,10 @@ final class CaptureRepository
             WHERE c.id = :id AND c.user_id = :user AND c.deleted_at IS NOT NULL
             SQL;
         $query = $this->db->prepare($sql);
-        $query->execute(['id' => $id, 'user' => $userId]);
-
-        return $query->rowCount() > 0;
+        return $this->writeInbox($query, ['id' => $id, 'user' => $userId], $userId) > 0;
     }
 
-    private function releaseDueLater(string $userId): void
+    public function releaseDueLater(string $userId): void
     {
         $query = $this->db->prepare(<<<'SQL'
             UPDATE catch_captures
@@ -568,7 +604,31 @@ final class CaptureRepository
                 AND later_until <= UTC_TIMESTAMP(6)
                 AND deleted_at IS NULL
             SQL);
-        $query->execute(['user' => $userId]);
+        $this->writeInbox($query, ['user' => $userId], $userId);
+    }
+
+    private function writeInbox(PDOStatement $query, array $params, string $userId): int
+    {
+        $ownsTransaction = $this->prsmMetrics && !$this->db->inTransaction();
+        if ($ownsTransaction) {
+            $this->db->beginTransaction();
+        }
+        try {
+            $query->execute($params);
+            $changed = $query->rowCount();
+            if ($changed > 0) {
+                $this->prsmMetrics?->markPending($userId);
+            }
+            if ($ownsTransaction) {
+                $this->db->commit();
+            }
+            return $changed;
+        } catch (Throwable $error) {
+            if ($ownsTransaction && $this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $error;
+        }
     }
 
     public function expiredTrashIds(string $userId, int $days = 30): array

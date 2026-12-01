@@ -211,6 +211,30 @@
       </div>
     </dl>
   </details>
+  <details class="capture-metadata">
+    <summary>Metadata</summary>
+    <dl>
+      <repeat group="{{ @filterMetadata }}" value="{{ @field }}">
+        <div>
+          <dt>{{ @field.field }}</dt>
+          <dd class="capture-filter-values">
+            <check if="{{ @field.entries }}">
+              <true>
+                <repeat group="{{ @field.entries }}" value="{{ @entry }}">
+                  <div>
+                    <check if="{{ @entry.label }}"><span
+                        class="muted capture-filter-value-label">{{ @entry.label }}</span></check>
+                    <span>{{ @entry.value }}</span>
+                  </div>
+                </repeat>
+              </true>
+              <false><span class="muted">Not available</span></false>
+            </check>
+          </dd>
+        </div>
+      </repeat>
+    </dl>
+  </details>
   <check if="{{ @debugEnabled && @debugRequests }}">
     <set debugRequestHeading="Related debug request" />
     <set debugRequestCard="{{ true }}" />

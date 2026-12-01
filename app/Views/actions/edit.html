@@ -1,0 +1,120 @@
+<a class="back-link filter-back-link" href="/actions">All actions</a>
+<header class="page-heading filter-page-heading">
+  <div>
+    <h1>{{ @title }}</h1>
+  </div>
+  <check if="{{ @targets }}"><button class="button button-primary" type="submit" form="action-editor"> Save
+      action</button></check>
+</header>
+<check if="{{ @targets }}">
+  <true>
+    <form id="action-editor" class="filter-editor action-editor" method="post"
+      action="{{ @editingAction ? '/actions/'.urlencode(@editingAction.id).'/edit' : '/actions' }}">
+      <input type="hidden" name="_csrf" value="{{ @csrf }}">
+      <section class="action-field-row action-identity" aria-label="Action details">
+        <label><span>Name</span><input name="name" maxlength="120" required value="{{ @actionForm.name }}"
+            placeholder="e.g. Send to my notes"></label><label><span>Target</span><select name="target_id" required
+            data-action-target>
+            <repeat group="{{ @targets }}" value="{{ @target }}">
+              <option value="{{ @target.id }}" data-target-type="{{ @target.type }}" {{
+                @actionForm.target_id===@target.id ? 'selected' : '' }}>{{ @target.name }} · {{ @target.type_label }}
+              </option>
+            </repeat>
+          </select></label>
+      </section>
+      <section class="filter-settings action-input-settings" aria-labelledby="action-inputs-title"
+        data-action-input-settings hidden>
+        <h2 id="action-inputs-title">Custom inputs <small>optional</small></h2>
+        <p class="muted">Ask for values when someone runs this action manually. In automated runs, these inputs are
+          skipped.</p>
+        <input type="hidden" name="inputs_json" value="{{ @actionForm.inputs_json }}" data-action-input-json>
+        <div class="action-input-list" data-action-input-list></div>
+        <button class="button button-quiet" type="button" data-action-input-add>+ Add input</button>
+        <template data-action-input-template>
+          <fieldset class="action-input-step" data-action-input-step>
+            <legend><code data-input-token></code></legend>
+            <label><span>Title <small>optional</small></span><input data-input-title maxlength="120"></label>
+            <label><span>Input type</span><select data-input-type>
+                <option value="text">Text</option>
+                <option value="number">Number</option>
+                <option value="select">Select</option>
+                <option value="multiselect">Multiselect</option>
+              </select></label>
+            <label class="action-input-description"><span>Description <small>optional</small></span>
+              <textarea data-input-description rows="2" maxlength="1000"></textarea></label>
+            <div class="action-input-choices" data-input-choices hidden>
+              <div data-input-options></div>
+              <button class="button button-quiet" type="button" data-input-option-add>+ Add choice</button>
+            </div>
+            <button class="icon-button action-input-remove" type="button" data-input-remove aria-label="Remove input"
+              title="Remove input"><i class="glyph glyph-trash" aria-hidden="true"></i></button>
+          </fieldset>
+        </template>
+        <template data-action-option-template>
+          <div class="action-input-choice" data-input-option>
+            <label><span>Value</span><input data-option-value maxlength="200"></label>
+            <label><span>Label</span><input data-option-label maxlength="200"></label>
+            <button class="icon-button action-input-remove" type="button" data-option-remove aria-label="Remove choice"
+              title="Remove choice"><i class="glyph glyph-trash" aria-hidden="true"></i></button>
+          </div>
+        </template>
+      </section>
+      <section class="filter-settings" aria-labelledby="action-content-title" data-webhook-template-fields hidden>
+        <h2 id="action-content-title">Content</h2>
+        <label class="webhook-content-type"><span>Content type</span><select name="content_type"
+            data-webhook-content-type>
+            <repeat group="{{ @webhookContentTypes }}" key="{{ @contentType }}" value="{{ @label }}">
+              <option value="{{ @contentType }}" {{ @actionForm.content_type===@contentType ? 'selected' : ''
+                  }}>{{ @label }}</option>
+            </repeat>
+          </select></label>
+        <label class="automation-body-template"><span data-webhook-body-label>JSON body</span><textarea
+            name="body_template" rows="13" maxlength="65536" spellcheck="false"
+            data-webhook-template>{{ @actionForm.body_template }}</textarea><small data-webhook-body-help>Variables used
+            as a complete JSON value retain their native type.</small></label>
+        <textarea hidden aria-hidden="true" tabindex="-1"
+          data-webhook-default-body="application/json">{{ @webhookDefaultJson }}</textarea><textarea hidden
+          aria-hidden="true" tabindex="-1"
+          data-webhook-default-body="text/plain">{{ @webhookDefaultText }}</textarea><textarea hidden aria-hidden="true"
+          tabindex="-1" data-webhook-default-body="multipart/form-data">{{ @webhookDefaultMultipart }}</textarea>
+        <div class="template-variables" aria-label="Available variables">
+          <strong>Insert variable</strong>
+          <div data-input-template-variables hidden></div>
+          <div>
+            <repeat group="{{ @webhookVariables }}" key="{{ @variable }}" value="{{ @description }}"><button
+                type="button" data-template-variable="{{ @variable }}"
+                title="{{ @description }}"><code>&#123;&#123;{{ @variable }}&#125;&#125;</code></button>
+            </repeat>
+          </div>
+        </div><label class="automation-check" data-webhook-omit-empty><input type="checkbox" name="omit_empty" value="1"
+            {{ @actionForm.omit_empty ? 'checked' : '' }}><span data-webhook-omit-empty-label>Omit empty object
+            fields</span></label>
+      </section>
+      <section class="filter-settings" aria-labelledby="action-effects-title">
+        <h2 id="action-effects-title">After sending</h2>
+        <div class="action-field-row">
+          <label><span>Add tag <small>optional</small></span><input name="tag" maxlength="100"
+              value="{{ @actionForm.tag }}" placeholder="prsm"></label><label><span>Then</span><select name="after">
+              <option value="keep" {{ @actionForm.after==='keep' ? 'selected' : '' }}>Keep capture where it is </option>
+              <option value="archive" {{ @actionForm.after==='archive' ? 'selected' : '' }}>Archive capture </option>
+              <option value="trash" {{ @actionForm.after==='trash' ? 'selected' : '' }}>Move capture to Trash </option>
+            </select></label>
+        </div>
+      </section>
+    </form>
+  </true>
+  <false>
+    <div class="empty-state filter-empty">
+      <h2>An action needs a target</h2>
+      <p>Add a destination before creating your action.</p>
+      <a class="button button-secondary" href="/settings/targets">Add target</a>
+    </div>
+  </false>
+</check>
+<check if="{{ @editingAction }}">
+  <form class="action-delete-form" method="post" action="/actions/{{ urlencode(@editingAction.id) }}/delete"
+    onsubmit="return confirm('Delete this action?')">
+    <input type="hidden" name="_csrf" value="{{ @csrf }}">
+    <button class="button button-danger-outline" type="submit">Delete action</button>
+  </form>
+</check>

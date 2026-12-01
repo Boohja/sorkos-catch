@@ -108,19 +108,19 @@ final class GenericWebhookClient
         return $contentType;
     }
 
-    public static function parseBodyTemplate(string $body, string $contentType): array|string
+    public static function parseBodyTemplate(string $body, string $contentType, array $inputs = []): array|string
     {
         $contentType = self::validateContentType($contentType);
         if ($contentType === 'text/plain') {
             if (trim($body) === '' || strlen($body) > self::MAX_TEMPLATE_BYTES) {
                 throw new InvalidArgumentException('Enter a plain-text body of up to 64 KB.');
             }
-            self::validateTemplateNode($body);
+            self::validateTemplateNode($body, self::inputVariables($inputs));
 
             return $body;
         }
 
-        $template = self::parseTemplate($body);
+        $template = self::parseTemplate($body, $inputs);
         if ($contentType === 'multipart/form-data' && array_is_list($template)) {
             throw new InvalidArgumentException('Multipart form data must be a JSON object of field names and values.');
         }
@@ -171,7 +171,7 @@ final class GenericWebhookClient
         return $name;
     }
 
-    public static function parseTemplate(string $json): array
+    public static function parseTemplate(string $json, array $inputs = []): array
     {
         $json = trim($json);
         if ($json === '' || strlen($json) > self::MAX_TEMPLATE_BYTES) {
@@ -185,7 +185,7 @@ final class GenericWebhookClient
         if (!is_array($template)) {
             throw new InvalidArgumentException('The endpoint JSON body must be an object or array.');
         }
-        self::validateTemplateNode($template);
+        self::validateTemplateNode($template, self::inputVariables($inputs));
 
         return $template;
     }
@@ -203,58 +203,10 @@ final class GenericWebhookClient
         return is_array($rendered) ? $rendered : [];
     }
 
-    public function send(array $target, array $capture, array $step, array $user): array
+    public function send(array $target, array $capture, array $step, array $user, array $inputValues = []): array
     {
-        $targetConfig = is_array($target['config'] ?? null) ? $target['config'] : [];
-        $stepConfig = is_array($step['config'] ?? null) ? $step['config'] : [];
-        $url = self::validateEndpoint((string) ($targetConfig['url'] ?? ''));
-        $method = self::validateMethod((string) ($targetConfig['method'] ?? 'POST'));
-        $contentType = self::validateContentType((string) ($stepConfig['content_type'] ?? 'application/json'));
-        $template = $stepConfig['body_template'] ?? self::parseBodyTemplate(
-            match ($contentType) {
-                'text/plain' => self::defaultTemplateText(),
-                'multipart/form-data' => self::defaultTemplateMultipart(),
-                default => self::defaultTemplateJson(),
-            },
-            $contentType,
-        );
-        if ($contentType === 'text/plain' && !is_string($template)) {
-            throw new RuntimeException('The plain-text endpoint body is invalid.');
-        }
-        if ($contentType !== 'text/plain' && !is_array($template)) {
-            throw new RuntimeException('The structured endpoint body is invalid.');
-        }
-        self::validateTemplateNode($template);
-        $variables = self::captureVariables($capture, (string) $this->config->get('app.url', ''), $user);
-        $omitEmpty = (bool) ($stepConfig['omit_empty'] ?? true);
-        if ($contentType === 'text/plain') {
-            $requestBody = self::renderText($template, $variables);
-        } else {
-            $payload = self::renderNode($template, $variables, $omitEmpty);
-            $requestBody = $contentType === 'multipart/form-data'
-                ? self::multipartFields(is_array($payload) ? $payload : [])
-                : json_encode(
-                    $payload,
-                    JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
-                );
-        }
+        [$url, $method, $contentType, $requestBody, $headers] = $this->prepare($target, $capture, $step, $user, inputValues: $inputValues);
         $targetAddress = $this->safeTarget($url);
-
-        $headers = [
-            'Accept: application/json',
-            'User-Agent: Catch/1.0',
-            'X-Catch-Id: ' . (string) ($capture['id'] ?? ''),
-            'Idempotency-Key: ' . hash('sha256', implode(':', [
-                (string) ($capture['id'] ?? ''),
-                (string) ($step['id'] ?? ''),
-            ])),
-        ];
-        if ($contentType === 'application/json') {
-            $headers[] = 'Content-Type: application/json; charset=utf-8';
-        } elseif ($contentType === 'text/plain') {
-            $headers[] = 'Content-Type: text/plain; charset=utf-8';
-        }
-        $this->addAuthenticationHeaders($headers, $targetConfig);
 
         $curl = curl_init($url);
         if ($curl === false) {
@@ -300,11 +252,106 @@ final class GenericWebhookClient
         return is_array($decoded) ? $decoded : [];
     }
 
-    private static function validateTemplateNode(mixed $node): void
+    public function prepare(array $target, array $capture, array $step, array $user, bool $requireInputs = false, array $inputValues = []): array
+    {
+        $targetConfig = is_array($target['config'] ?? null) ? $target['config'] : [];
+        $stepConfig = is_array($step['config'] ?? null) ? $step['config'] : [];
+        $url = self::validateEndpoint((string) ($targetConfig['url'] ?? ''));
+        $method = self::validateMethod((string) ($targetConfig['method'] ?? 'POST'));
+        $contentType = self::validateContentType((string) ($stepConfig['content_type'] ?? 'application/json'));
+        $template = $stepConfig['body_template'] ?? self::parseBodyTemplate(
+            match ($contentType) {
+                'text/plain' => self::defaultTemplateText(),
+                'multipart/form-data' => self::defaultTemplateMultipart(),
+                default => self::defaultTemplateJson(),
+            },
+            $contentType,
+        );
+        if ($contentType === 'text/plain' && !is_string($template)) {
+            throw new RuntimeException('The plain-text endpoint body is invalid.');
+        }
+        if ($contentType !== 'text/plain' && !is_array($template)) {
+            throw new RuntimeException('The structured endpoint body is invalid.');
+        }
+        $inputVariables = self::inputVariables($stepConfig['inputs'] ?? [], $inputValues);
+        self::validateTemplateNode($template, $inputVariables);
+        $variables = self::captureVariables($capture, (string) $this->config->get('app.url', ''), $user) + $inputVariables;
+        if ($requireInputs) {
+            $missing = self::missingInputs($template, $variables);
+            if ($missing) {
+                throw new RuntimeException('Missing parameters: ' . implode(', ', array_unique($missing)));
+            }
+        }
+        $omitEmpty = (bool) ($stepConfig['omit_empty'] ?? true);
+        if ($contentType === 'text/plain') {
+            $requestBody = self::renderText($template, $variables);
+        } else {
+            $payload = self::renderNode($template, $variables, $omitEmpty);
+            $requestBody = $contentType === 'multipart/form-data'
+                ? self::multipartFields(is_array($payload) ? $payload : [])
+                : json_encode(
+                    $payload,
+                    JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+                );
+        }
+        $idempotencyParts = [(string) ($capture['id'] ?? ''), (string) ($step['id'] ?? '')];
+        if ($inputValues) {
+            $idempotencyParts[] = json_encode($inputValues, JSON_THROW_ON_ERROR);
+        }
+        $headers = [
+            'Accept: application/json',
+            'User-Agent: Catch/1.0',
+            'X-Catch-Id: ' . (string) ($capture['id'] ?? ''),
+            'Idempotency-Key: ' . hash('sha256', implode(':', $idempotencyParts)),
+        ];
+        if ($contentType === 'application/json') {
+            $headers[] = 'Content-Type: application/json; charset=utf-8';
+        } elseif ($contentType === 'text/plain') {
+            $headers[] = 'Content-Type: text/plain; charset=utf-8';
+        }
+        $this->addAuthenticationHeaders($headers, $targetConfig);
+
+        return [$url, $method, $contentType, $requestBody, $headers];
+    }
+
+    private static function missingInputs(array|string $template, array $variables): array
+    {
+        if (is_array($template)) {
+            $missing = [];
+            foreach ($template as $value) {
+                if (is_array($value) || is_string($value)) {
+                    array_push($missing, ...self::missingInputs($value, $variables));
+                }
+            }
+            return $missing;
+        }
+
+        preg_match_all('/\{\{\s*([^{}]+?)\s*\}\}/', $template, $matches);
+        return array_values(array_filter($matches[1], static function (string $key) use ($variables): bool {
+            $key = trim($key);
+            if (str_starts_with($key, 'input.')) {
+                return false;
+            }
+            $value = $variables[$key] ?? null;
+            return $value === null || (is_string($value) && trim($value) === '');
+        }));
+    }
+
+    private static function inputVariables(array $inputs, array $values = []): array
+    {
+        $variables = [];
+        foreach ($inputs as $step) {
+            $id = $step['id'];
+            $variables['input.' . $id] = $values[$id] ?? '';
+        }
+        return $variables;
+    }
+
+    private static function validateTemplateNode(mixed $node, array $inputVariables): void
     {
         if (is_array($node)) {
             foreach ($node as $value) {
-                self::validateTemplateNode($value);
+                self::validateTemplateNode($value, $inputVariables);
             }
             return;
         }
@@ -314,8 +361,9 @@ final class GenericWebhookClient
 
         preg_match_all('/\{\{\s*([^{}]+?)\s*\}\}/', $node, $matches);
         foreach ($matches[1] ?? [] as $variable) {
-            if (!array_key_exists(trim((string) $variable), self::VARIABLES)) {
-                throw new InvalidArgumentException('Unknown endpoint variable: {{' . trim((string) $variable) . '}}.');
+            $variable = trim($variable);
+            if (!array_key_exists($variable, self::VARIABLES) && !array_key_exists($variable, $inputVariables)) {
+                throw new InvalidArgumentException('Unknown endpoint variable: {{' . $variable . '}}.');
             }
         }
         $withoutVariables = preg_replace('/\{\{\s*[^{}]+?\s*\}\}/', '', $node) ?? $node;
@@ -398,8 +446,10 @@ final class GenericWebhookClient
         $isList = array_is_list($node);
         $rendered = [];
         foreach ($node as $key => $value) {
+            // An unprompted custom input is an explicit empty string even when other empty fields are omitted.
+            $customInput = is_string($value) && preg_match('/^\{\{\s*input\.[1-9][0-9]*\s*\}\}$/D', $value);
             $value = self::renderNode($value, $variables, $omitEmpty);
-            if (!$isList && $omitEmpty && self::isEmpty($value)) {
+            if (!$isList && $omitEmpty && !$customInput && self::isEmpty($value)) {
                 continue;
             }
             $rendered[$key] = $value;

@@ -10,6 +10,7 @@ use PDO;
 final class CaptureJobRepository
 {
     private const LINK = 'capture.link';
+    private const FILTER = 'capture.filter';
 
     private const DUE = "(
         (j.status = 'pending' AND j.available_at <= UTC_TIMESTAMP(6))
@@ -22,12 +23,22 @@ final class CaptureJobRepository
 
     public function enqueueLink(string $captureId): void
     {
+        $this->enqueue($captureId, self::LINK);
+    }
+
+    public function enqueueFilter(string $captureId): void
+    {
+        $this->enqueue($captureId, self::FILTER);
+    }
+
+    private function enqueue(string $captureId, string $type): void
+    {
         $query = $this->db->prepare(<<<'SQL'
             INSERT INTO catch_jobs (id, capture_id, type, payload_json, available_at, created_at)
             VALUES (:id, :capture, :type, JSON_OBJECT(), UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
             ON DUPLICATE KEY UPDATE capture_id = capture_id
             SQL);
-        $query->execute(['id' => Id::uuid(), 'capture' => $captureId, 'type' => self::LINK]);
+        $query->execute(['id' => Id::uuid(), 'capture' => $captureId, 'type' => $type]);
     }
 
     public function deleteLink(string $captureId): void
@@ -47,7 +58,30 @@ final class CaptureJobRepository
         return $query->fetchAll();
     }
 
+    public function dueFilters(): array
+    {
+        $query = $this->db->query(
+            "SELECT j.capture_id, c.user_id FROM catch_jobs j JOIN catch_captures c ON c.id = j.capture_id
+             WHERE j.type = 'capture.filter' AND c.deleted_at IS NULL AND " . self::DUE . "
+               AND NOT EXISTS (SELECT 1 FROM catch_jobs link
+                   WHERE link.capture_id = j.capture_id AND link.type = 'capture.link'
+                     AND link.status IN ('pending', 'processing'))
+             ORDER BY j.available_at, j.created_at LIMIT 5",
+        );
+        return $query->fetchAll();
+    }
+
     public function claimLink(string $captureId): ?array
+    {
+        return $this->claim($captureId, self::LINK);
+    }
+
+    public function claimFilter(string $captureId): ?array
+    {
+        return $this->claim($captureId, self::FILTER);
+    }
+
+    private function claim(string $captureId, string $type): ?array
     {
         $token = Id::uuid();
         $query = $this->db->prepare(
@@ -55,7 +89,7 @@ final class CaptureJobRepository
                 j.locked_at = UTC_TIMESTAMP(6), j.attempts = j.attempts + 1
              WHERE j.capture_id = :capture AND j.type = :type AND " . self::DUE,
         );
-        $query->execute(['token' => $token, 'capture' => $captureId, 'type' => self::LINK]);
+        $query->execute(['token' => $token, 'capture' => $captureId, 'type' => $type]);
         if ($query->rowCount() === 0) {
             return null;
         }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Catch\Repositories;
 
 use Catch\Core\Id;
+use Catch\Support\TagName;
 use PDO;
 
 final class TagRepository
@@ -28,7 +29,7 @@ final class TagRepository
     }
     public function create(string $userId, string $name, ?string $actionId = null): array
     {
-        $name = mb_strtolower($this->name($name));
+        $name = mb_strtolower(TagName::validate($name));
         $actionId = $this->actionId($actionId, $userId);
         $id = Id::uuid();
         try {
@@ -42,7 +43,7 @@ final class TagRepository
     }
     public function update(string $id, string $userId, string $name, ?string $actionId = null): ?array
     {
-        $name = $this->name($name);
+        $name = TagName::validate($name);
         $actionId = $this->actionId($actionId, $userId);
         try {
             $q = $this->db->prepare('UPDATE catch_tags SET name=:name,action_id=:action WHERE id=:id AND user_id=:user');
@@ -79,9 +80,10 @@ final class TagRepository
         if (!$this->ownsCapture($captureId, $userId)) {
             return null;
         }
-        $name = mb_strtolower($this->name($name));
+        $name = mb_strtolower(TagName::normalize($name));
         $tag = $this->findByName($name, $userId);
         if (!$tag) {
+            TagName::validate($name);
             try {
                 $tag = $this->create($userId, $name);
             } catch (\InvalidArgumentException) {
@@ -143,13 +145,12 @@ final class TagRepository
         }
         return $actionId;
     }
-    private function name(string $name): string
+    public function canAssignName(string $name, string $userId): bool
     {
-        $name = trim(preg_replace('/\s+/u', ' ', $name) ?? '');
-        if ($name === '' || mb_strlen($name) > 100) {
-            throw new \InvalidArgumentException('Enter a tag name of up to 100 characters.');
-        }return $name;
+        $name = TagName::normalize($name);
+        return TagName::isValid($name) || ($name !== '' && $this->findByName($name, $userId) !== null);
     }
+
     private function slug(string $name): string
     {
         $ascii = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $name) ?: $name;

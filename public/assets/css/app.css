@@ -6,13 +6,16 @@
   --text: #18181b;
   --muted: #5f5f69;
   --border: #e4e4e7;
-  --primary: #f59e0b;
+  --primary: #f5a00a;
   --primary-hover: #d97706;
   --primary-active: #b45309;
   --on-primary: #18181b;
-  --accent: #5e6ad2;
-  --focus: #5e6ad2;
-  --danger: #dc2626;
+  --secondary: #2f5bb8;
+  --secondary-soft: #e7edf8;
+  --accent: var(--secondary);
+  --focus: var(--secondary);
+  --success: #15803d;
+  --danger: #b91c1c;
   --danger-soft: #fef2f2;
   --radius: 12px;
   --shadow: 0 2px 8px rgb(24 24 27/.07);
@@ -28,12 +31,13 @@
   --text: #fafafa;
   --muted: #b4b4bd;
   --border: #3f3f46;
-  --primary: #f59e0b;
+  --primary: #f5a00a;
   --primary-hover: #fbbf24;
   --primary-active: #d97706;
   --on-primary: #09090b;
-  --accent: #7c86e8;
-  --focus: #7c86e8;
+  --secondary: #7ea6f5;
+  --secondary-soft: #222c3d;
+  --success: #4ade80;
   --danger: #f87171;
   --danger-soft: #2b1619;
   --shadow: 0 2px 8px rgb(0 0 0/.28)
@@ -48,12 +52,13 @@
     --text: #fafafa;
     --muted: #b4b4bd;
     --border: #3f3f46;
-    --primary: #f59e0b;
+    --primary: #f5a00a;
     --primary-hover: #fbbf24;
     --primary-active: #d97706;
     --on-primary: #09090b;
-    --accent: #7c86e8;
-    --focus: #7c86e8;
+    --secondary: #7ea6f5;
+    --secondary-soft: #222c3d;
+    --success: #4ade80;
     --danger: #f87171;
     --danger-soft: #2b1619;
     --shadow: 0 2px 8px rgb(0 0 0/.28)
@@ -254,26 +259,46 @@ p {
 }
 
 .capture-composer {
+  width: min(660px, calc(100% - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 28px);
+  margin: auto;
+  padding: 20px;
+  overflow: auto;
   background: var(--surface);
+  color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 20px;
-  margin-bottom: 28px
+  box-shadow: 0 16px 48px rgb(0 0 0/.24)
+}
+
+.capture-composer::backdrop {
+  background: rgb(9 9 11/.66)
+}
+
+body:has(.capture-composer[open]) {
+  overflow: hidden
+}
+
+.capture-composer-close {
+  position: absolute;
+  inset: 9px 9px auto auto;
+  font-size: 24px;
+  line-height: 1
 }
 
 .capture-composer h2 {
   font-size: 16px;
-  margin-bottom: 10px
+  margin-bottom: 10px;
+  padding-inline-end: 40px
 }
 
 .capture-composer textarea {
   width: 100%;
   resize: vertical;
-  min-height: 84px;
+  min-height: 120px;
   border: 0;
   background: transparent;
-  outline: 0;
   font-size: 18px;
   line-height: 1.5
 }
@@ -670,7 +695,7 @@ select {
   text-transform: uppercase;
   letter-spacing: .14em;
   font-weight: 800;
-  color: var(--primary) !important
+  color: var(--secondary) !important
 }
 
 .setup-copy pre {
@@ -692,7 +717,7 @@ select {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--primary)
+  background: var(--secondary)
 }
 
 .back-link {
@@ -812,7 +837,7 @@ details summary {
 
 .token-reveal {
   background: var(--surface);
-  border: 1px solid var(--primary);
+  border: 1px solid var(--secondary);
   border-radius: var(--radius);
   padding: 18px;
   margin: 0 0 28px
@@ -863,7 +888,7 @@ details summary {
 }
 
 .local-badge {
-  color: var(--primary) !important;
+  color: var(--secondary) !important;
   font-weight: 700
 }
 

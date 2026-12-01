@@ -1,8 +1,64 @@
+function keepButtonAboveFooter() {
+  const button = document.querySelector('.capture-add-desktop');
+  const footer = document.querySelector('.site-footer');
+  if (!button || !footer) return;
+
+  let frame = 0;
+  const update = () => {
+    frame = 0;
+    const overlap = Math.max(0, document.documentElement.clientHeight - footer.getBoundingClientRect().top);
+    button.style.setProperty('--capture-footer-overlap', `${overlap}px`);
+  };
+  const scheduleUpdate = () => {
+    if (!frame) frame = requestAnimationFrame(update);
+  };
+
+  window.addEventListener('scroll', scheduleUpdate, { passive: true });
+  window.addEventListener('resize', scheduleUpdate);
+  new ResizeObserver(scheduleUpdate).observe(button.parentElement);
+  update();
+}
+
 export function initCaptureCreate() {
   const form = document.querySelector('[data-capture-form]');
   if (!form) return;
 
+  const dialog = form.closest('[data-capture-composer]');
   const input = form.querySelector('textarea');
+  let opener = null;
+  const openComposer = (trigger = null) => {
+    if (!dialog || dialog.open) return;
+    opener = trigger;
+    dialog.showModal();
+  };
+  if (dialog) {
+    keepButtonAboveFooter();
+    document.querySelectorAll('[data-open-capture]').forEach((trigger) => {
+      trigger.addEventListener('click', () => openComposer(trigger));
+    });
+    const closeComposer = () => {
+      if (form.dataset.saving !== 'true') dialog.close();
+    };
+    dialog.querySelector('[data-close-capture]').addEventListener('click', closeComposer);
+    dialog.addEventListener('click', (event) => {
+      if (event.target !== dialog) return;
+      const bounds = dialog.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right
+        || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+        closeComposer();
+      }
+    });
+    dialog.addEventListener('cancel', (event) => {
+      if (form.dataset.saving === 'true') event.preventDefault();
+    });
+    dialog.addEventListener('close', () => {
+      const visibleTrigger = opener?.getClientRects().length
+        ? opener
+        : [...document.querySelectorAll('[data-open-capture]')].find((trigger) => trigger.getClientRects().length);
+      visibleTrigger?.focus({ preventScroll: true });
+      opener = null;
+    });
+  }
   const submit = form.querySelector('button[type="submit"]');
   const status = form.querySelector('[data-capture-form-status]');
   const fileInput = form.querySelector('input[type="file"]');
@@ -81,6 +137,7 @@ export function initCaptureCreate() {
       .filter((part, index, values) => part && values.indexOf(part) === index);
     input.value = parts.join('\n');
     form.elements.type.value = parts.length === 1 && /^https?:\/\/\S+$/.test(parts[0]) ? 'url' : 'text';
+    openComposer();
     input.focus();
     setStatus('Shared content is ready to save.');
     history.replaceState(null, '', location.pathname + location.hash);
@@ -118,13 +175,17 @@ export function initCaptureCreate() {
       if (result.created !== false && result.html) {
         window.Catch?.captureCollection?.insert(result.html);
       }
-      setStatus(result.created === false ? 'This capture was already saved.' : 'Saved.');
-      setAttachmentControlsDisabled(false);
-      if (submit) submit.disabled = false;
-      delete form.dataset.saving;
-      form.removeAttribute('aria-busy');
+      const message = result.created === false ? 'This capture was already saved.' : 'Saved.';
+      if (dialog) {
+        setStatus('');
+        dialog.close();
+        window.Catch?.notify?.(message);
+      } else {
+        setStatus(message);
+      }
     } catch (error) {
       setStatus(error.message || 'The capture could not be saved. Try again.', true);
+    } finally {
       setAttachmentControlsDisabled(false);
       if (submit) submit.disabled = false;
       delete form.dataset.saving;

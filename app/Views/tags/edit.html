@@ -8,7 +8,7 @@
   <form class="tag-form" method="post" action="/tags/{{ rawurlencode(@tag.id.'-'.@tag.slug) }}/edit"><input
       type="hidden" name="_csrf" value="{{ @csrf }}"><label><span>Name</span><input name="name"
         value="{{ @tagForm.name }}" maxlength="100" required autofocus></label>
-    <div class="tag-form-field"><span class="tag-form-label">Automatic <a href="/settings/actions">action</a>
+    <div class="tag-form-field"><span class="tag-form-label">Automatic <a href="/actions">action</a>
         <small>optional</small></span><select name="action_id" aria-label="Automatic action">
         <option value="">None</option>
         <repeat group="{{ @actions }}" value="{{ @action }}">

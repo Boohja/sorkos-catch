@@ -10,8 +10,11 @@ use Catch\Http\Response;
 use Catch\Repositories\CaptureRepository;
 use Catch\Repositories\DeviceRepository;
 use Catch\Repositories\EmailInboxRepository;
+use Catch\Repositories\PrsmSettingsRepository;
 use Catch\Services\AuthService;
 use Catch\Services\Csrf;
+use Catch\Services\PrsmMetrics;
+use InvalidArgumentException;
 
 final class AccountController
 {
@@ -23,6 +26,8 @@ final class AccountController
         private readonly CaptureRepository $captures,
         private readonly Config $config,
         private readonly Csrf $csrf,
+        private readonly PrsmSettingsRepository $prsmSettings,
+        private readonly PrsmMetrics $prsmMetrics,
     ) {
     }
 
@@ -39,12 +44,38 @@ final class AccountController
 
     public function settings(): void
     {
+        $user = $this->user();
         $this->view->render('account/settings', [
             'title' => 'Settings',
-            'user' => $this->user(),
+            'user' => $user,
             'settingsTab' => 'general',
+            'prsmConnected' => $this->prsmSettings->hasToken($user['id']),
             'csrf' => $this->csrf->token(),
         ]);
+    }
+
+    public function savePrsmToken(): never
+    {
+        $user = $this->user();
+        if (!$this->csrf->valid($_POST['_csrf'] ?? null)) {
+            Response::redirect('/settings');
+        }
+
+        try {
+            if (($_POST['operation'] ?? null) === 'remove') {
+                $this->prsmSettings->removeToken($user['id']);
+                $_SESSION['flash_success'] = 'PRSM token removed.';
+            } else {
+                $token = $_POST['token'] ?? '';
+                $this->prsmSettings->saveToken($user['id'], is_string($token) ? $token : '');
+                $this->captures->releaseDueLater($user['id']);
+                $this->prsmMetrics->sendAfterResponse($user['id']);
+                $_SESSION['flash_success'] = 'PRSM token saved.';
+            }
+        } catch (InvalidArgumentException $error) {
+            $_SESSION['flash_error'] = $error->getMessage();
+        }
+        Response::redirect('/settings');
     }
 
     public function devices(): void

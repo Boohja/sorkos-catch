@@ -14,6 +14,8 @@ use Catch\Services\ActionExecutor;
 use Catch\Services\AuthService;
 use Catch\Services\Csrf;
 use Catch\Services\GenericWebhookClient;
+use Catch\Support\ActionInputs;
+use Catch\Support\TagName;
 use InvalidArgumentException;
 use Throwable;
 
@@ -146,6 +148,16 @@ final class AutomationController
 
     public function actions(): void
     {
+        $user = $this->user();
+        $this->view->render('actions/index', [
+            'title' => 'Actions',
+            'user' => $user,
+            'actions' => $this->actions->all($user['id']),
+        ]);
+    }
+
+    public function newAction(): void
+    {
         $this->renderActions();
     }
 
@@ -153,7 +165,7 @@ final class AutomationController
     {
         $user = $this->user();
         if (!$this->csrf->valid($_POST['_csrf'] ?? null)) {
-            Response::redirect('/settings/actions');
+            Response::redirect('/actions');
         }
 
         $form = $this->actionFormFromRequest();
@@ -169,7 +181,7 @@ final class AutomationController
             $_SESSION['flash_error'] = 'The action could not be created.';
         }
 
-        Response::redirect('/settings/actions');
+        Response::redirect(isset($_SESSION['action_form']) ? '/actions/new' : '/actions');
     }
 
     public function editAction(\Base $f3, array $params): void
@@ -188,17 +200,17 @@ final class AutomationController
         $user = $this->user();
         $id = substr((string) ($params['action'] ?? ''), 0, 36);
         if (!$this->csrf->valid($_POST['_csrf'] ?? null)) {
-            Response::redirect('/settings/actions/' . rawurlencode($id) . '/edit');
+            Response::redirect('/actions/' . rawurlencode($id) . '/edit');
         }
         if (!$this->actions->find($id, $user['id'])) {
-            Response::redirect('/settings/actions');
+            Response::redirect('/actions');
         }
         $form = $this->actionFormFromRequest($id);
         try {
             $this->actions->update($id, $user['id'], $form['name'], $this->stepsFromForm($form, $user['id']));
             unset($_SESSION['action_form']);
             $_SESSION['flash_success'] = 'Action updated.';
-            Response::redirect('/settings/actions');
+            Response::redirect('/actions');
         } catch (InvalidArgumentException $error) {
             $_SESSION['action_form'] = $form;
             $_SESSION['flash_error'] = $error->getMessage();
@@ -207,7 +219,7 @@ final class AutomationController
             $_SESSION['flash_error'] = 'The action could not be updated.';
         }
 
-        Response::redirect('/settings/actions/' . rawurlencode($id) . '/edit');
+        Response::redirect('/actions/' . rawurlencode($id) . '/edit');
     }
 
     public function deleteAction(\Base $f3, array $params): never
@@ -218,7 +230,7 @@ final class AutomationController
             $_SESSION['flash_success'] = 'Action deleted.';
         }
 
-        Response::redirect('/settings/actions');
+        Response::redirect('/actions');
     }
 
     public function execute(\Base $f3, array $params): never
@@ -237,6 +249,7 @@ final class AutomationController
                 substr((string) ($params['action'] ?? ''), 0, 36),
                 $captureId,
                 $user['id'],
+                ActionInputs::decode(is_string($_POST['action_inputs'] ?? null) ? $_POST['action_inputs'] : '[]'),
             );
             if (Request::wantsJson()) {
                 Response::json($result);
@@ -300,15 +313,14 @@ final class AutomationController
             'content_type' => 'application/json',
             'body_template' => GenericWebhookClient::defaultTemplateJson(),
             'omit_empty' => true,
+            'inputs_json' => '[]',
             'tag' => '',
             'after' => 'keep',
         ];
-        $this->view->render('account/settings', [
-            'title' => $editingAction ? 'Settings · Edit action' : 'Settings · Actions',
+        $this->view->render('actions/edit', [
+            'title' => $editingAction ? 'Edit action' : 'New action',
             'user' => $user,
-            'settingsTab' => 'actions',
             'targets' => $this->targets->all($user['id']),
-            'actions' => $this->actions->all($user['id']),
             'editingAction' => $editingAction,
             'webhookContentTypes' => GenericWebhookClient::contentTypes(),
             'webhookDefaultJson' => GenericWebhookClient::defaultTemplateJson(),
@@ -342,6 +354,8 @@ final class AutomationController
             'content_type' => (string) ($_POST['content_type'] ?? 'application/json'),
             'body_template' => (string) ($_POST['body_template'] ?? ''),
             'omit_empty' => isset($_POST['omit_empty']),
+            'inputs_json' => is_string($_POST['inputs_json'] ?? null)
+                ? (strlen($_POST['inputs_json']) <= 1024 * 1024 ? $_POST['inputs_json'] : '[') : '[]',
             'tag' => (string) ($_POST['tag'] ?? ''),
             'after' => (string) ($_POST['after'] ?? 'keep'),
         ];
@@ -356,18 +370,21 @@ final class AutomationController
         }
         $sendConfig = ['target_id' => $targetId];
         if ($target['type'] === 'generic_webhook') {
+            $inputs = ActionInputs::definition(ActionInputs::decode($form['inputs_json']));
+            $sendConfig['inputs'] = $inputs;
             $contentType = GenericWebhookClient::validateContentType((string) $form['content_type']);
             $sendConfig['content_type'] = $contentType;
             $sendConfig['body_template'] = GenericWebhookClient::parseBodyTemplate(
                 (string) $form['body_template'],
                 $contentType,
+                $inputs,
             );
             $sendConfig['omit_empty'] = (bool) $form['omit_empty'];
         }
         $steps = [['type' => 'send_capture_to_target', 'config' => $sendConfig]];
         $tag = trim((string) $form['tag']);
         if ($tag !== '') {
-            $steps[] = ['type' => 'add_tag', 'config' => ['name' => $tag]];
+            $steps[] = ['type' => 'add_tag', 'config' => ['name' => TagName::validate($tag)]];
         }
         $after = (string) $form['after'];
         if ($after === 'archive') {
@@ -396,6 +413,7 @@ final class AutomationController
                         JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
                     ),
                     'omit_empty' => (bool) ($config['omit_empty'] ?? true),
+                    'inputs_json' => json_encode($config['inputs'] ?? [], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                 ];
             } elseif ($step['type'] === 'add_tag') {
                 $form['tag'] = (string) ($config['name'] ?? '');

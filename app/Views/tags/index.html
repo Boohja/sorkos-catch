@@ -8,7 +8,7 @@
   <form class="tag-form" method="post" action="/tags"><input type="hidden" name="_csrf" value="{{ @csrf }}">
     <label><span>New tag</span><input name="name" maxlength="100" required value="{{ @tagForm.name }}"
         placeholder="research"></label>
-    <div class="tag-form-field"><span class="tag-form-label">Automatic <a href="/settings/actions">action</a>
+    <div class="tag-form-field"><span class="tag-form-label">Automatic <a href="/actions">action</a>
         <small>optional</small></span><select name="action_id" aria-label="Automatic action">
         <option value="">None</option>
         <repeat group="{{ @actions }}" value="{{ @action }}">

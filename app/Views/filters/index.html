@@ -1,0 +1,46 @@
+<header class="page-heading filter-page-heading">
+  <div>
+    <h1>Filters</h1>
+    <p>Classify incoming captures with conditions and actions.</p>
+  </div>
+  <a class="button button-primary" href="/filters/new">New filter</a>
+</header>
+<check if="{{ @filters }}">
+  <true>
+    <ul class="filter-list" aria-label="Saved filters">
+      <repeat group="{{ @filters }}" value="{{ @rule }}">
+        <li class="filter-list-item">
+          <div class="filter-list-copy">
+            <h2><a href="/filters/{{ @rule.id }}/edit">{{ @rule.name }}</a></h2>
+            <p class="muted filter-list-summary">{{ count(@rule.conditions) }}
+              {{ count(@rule.conditions) == 1 ? 'condition' : 'conditions' }} · {{ @rule.threshold }}-point threshold
+            </p>
+            <div class="filter-chips">
+              <repeat group="{{ @rule.tags }}" value="{{ @tag }}">
+                <span class="filter-chip">#{{ @tag }}</span>
+              </repeat>
+              <check if="{{ @rule.action_name }}">
+                <span class="filter-chip filter-chip-accent"><i class="glyph glyph-action"
+                    aria-hidden="true"></i>{{ @rule.action_name }}</span>
+              </check>
+            </div>
+          </div>
+          <form method="post" action="/filters/{{ @rule.id }}/toggle">
+            <input type="hidden" name="_csrf" value="{{ @csrf }}">
+            <input type="hidden" name="enabled" value="{{ @rule.enabled ? '0' : '1' }}">
+            <button type="submit" class="button button-secondary filter-toggle"
+              aria-label="{{ @rule.enabled ? 'Pause' : 'Enable' }} {{ @rule.name }}">
+              {{ @rule.enabled ? 'Active' : 'Paused' }}
+            </button>
+          </form>
+        </li>
+      </repeat>
+    </ul>
+  </true>
+  <false>
+    <div class="empty-state filter-empty">
+      <h2>No filters yet</h2>
+      <p>Create a filter to add tags or run an action when a capture matches your conditions.</p>
+    </div>
+  </false>
+</check>

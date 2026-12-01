@@ -527,7 +527,8 @@ $test('Audio attachments retain transcripts and report rejected MIME details', f
 });
 $test('Capture detail keeps extracted text compact and manages tags in a modal', function () use ($root) {
     $detail = (string)file_get_contents($root . '/app/Views/captures/show.html');
-    $dialog = (string)file_get_contents($root . '/app/Views/captures/_tag_dialog.html');
+    $dialog = (string)file_get_contents($root . '/app/Views/captures/_tag_dialog.html')
+        . (string)file_get_contents($root . '/app/Views/components/_tag_search.html');
     $layout = (string)file_get_contents($root . '/app/Views/layout.html');
     $script = (string)file_get_contents($root . '/public/assets/js/capture-tags.js');
     $controller = (string)file_get_contents($root . '/app/Controllers/Web/TagController.php');
@@ -557,7 +558,7 @@ $test('Capture detail keeps extracted text compact and manages tags in a modal',
             throw new RuntimeException('Tag dialog is not enabled: ' . $required);
         }
     }
-    foreach (['dialog.showModal()', "input.value = ''", 'input?.focus()', 'renderTag(json.tag)', 'option.remove()', 'window.Catch?.notify', 'data-heading-tag-id', "input?.addEventListener('input', sync)", "data.set('tag_id'"] as $required) {
+    foreach (['dialog.showModal()', "input.value = ''", 'input?.focus()', 'renderTag(json.tag)', 'option.remove()', 'window.Catch?.notify', 'data-heading-tag-id', 'initTagSearch', "data.set('tag_id'"] as $required) {
         if (!str_contains($script, $required)) {
             throw new RuntimeException('Tag dialog behavior is incomplete: ' . $required);
         }
@@ -782,7 +783,7 @@ $test('PWA share targets stage originals and open a dedicated processing route',
             throw new RuntimeException('The debug-only share trace is incomplete: ' . $required);
         }
     }
-    foreach (['catch-shell-v73','share-target.js?v=3','db.js?v=2','sync-manager.js?v=2'] as $required) {
+    foreach (['catch-shell-v85','share-target.js?v=3','db.js?v=2','sync-manager.js?v=2'] as $required) {
         if (!str_contains($worker, $required)) {
             throw new RuntimeException('The share diagnostic cache refresh is incomplete: ' . $required);
         }
@@ -1756,8 +1757,9 @@ $test('Targets and ordered actions are wired through settings and captures', fun
     foreach ([
         'GET /settings/targets',
         'GET /settings/targets/@target/edit',
-        'POST /settings/actions',
-        'GET /settings/actions/@action/edit',
+        'POST /actions',
+        'GET /actions/new',
+        'GET /actions/@action/edit',
         'POST /captures/@id/actions/@action',
         'ActionExecutor',
         'TargetRepository',
@@ -1783,12 +1785,13 @@ $test('Targets and ordered actions are wired through settings and captures', fun
     if (str_contains($actionsMethod, "unset(\$_SESSION['action_form'])")) {
         throw new RuntimeException('Rendering the action form prematurely discards its retained state.');
     }
+    $actionPages = (string) file_get_contents($root . '/app/Views/actions/index.html')
+        . (string) file_get_contents($root . '/app/Views/actions/edit.html');
     foreach ([
         "@settingsTab=='targets'",
-        "@settingsTab=='actions'",
         'task:create',
         '/settings/targets/{{ urlencode(@target.id) }}/edit',
-        '/settings/actions/{{ urlencode(@action.id) }}/edit',
+        '/actions/{{ urlencode(@action.id) }}/edit',
         'data-menu-custom-action',
         'data-open-action-dialog',
         'data-action-dialog',
@@ -1796,7 +1799,7 @@ $test('Targets and ordered actions are wired through settings and captures', fun
         'Run action',
     ] as $required) {
         $actionDialog = (string) file_get_contents($root . '/app/Views/captures/_action_dialog.html');
-        if (!str_contains($settings . $menu . $actionDialog . (string) file_get_contents($root . '/app/Views/captures/show.html'), $required)) {
+        if (!str_contains($settings . $actionPages . $menu . $actionDialog . (string) file_get_contents($root . '/app/Views/captures/show.html'), $required)) {
             throw new RuntimeException('Automation UI is incomplete: ' . $required);
         }
     }
@@ -1810,13 +1813,13 @@ $test('Targets and ordered actions are wired through settings and captures', fun
             throw new RuntimeException('Tag-triggered actions are incomplete: ' . $required);
         }
     }
-    foreach (['name="action_id"', 'newly added to a capture', '@tag.action_name', 'href="/settings/actions"', 'placeholder="research"'] as $required) {
+    foreach (['name="action_id"', 'newly added to a capture', '@tag.action_name', 'href="/actions"', 'placeholder="research"'] as $required) {
         if (!str_contains($tagViews, $required)) {
             throw new RuntimeException('Tag action settings are incomplete: ' . $required);
         }
     }
-    if (!str_contains($settings, 'class="automation-row-actions"')) {
-        throw new RuntimeException('Action edit and delete controls are not grouped.');
+    if (str_contains($settings, 'href="/actions"') || !str_contains($actionPages, 'action-delete-form')) {
+        throw new RuntimeException('Actions must use their own overview and editor.');
     }
     foreach (['withoutAutocomplete', 'autocomplete="off"', 'form|input|textarea|select'] as $required) {
         if (!str_contains($view, $required)) {
@@ -1885,9 +1888,9 @@ $test('Targets and ordered actions are wired through settings and captures', fun
         throw new RuntimeException('Target token could not be decrypted for execution.');
     }
     $targets->updatePrsmTask($target['id'], 'user-1', '');
-    $preservedTarget = $targets->find($target['id'], 'user-1', true);
-    if (($preservedTarget['config']['token'] ?? null) !== 'secret-token') {
-        throw new RuntimeException('Editing a Prsm target without a new token discarded its credential.');
+    $inheritedTarget = $targets->find($target['id'], 'user-1', true);
+    if ($inheritedTarget['configured'] || !empty($inheritedTarget['config']['token'])) {
+        throw new RuntimeException('A blank Prsm target token should remove the override.');
     }
 
     $webhook = $targets->createGenericWebhook(
@@ -2063,6 +2066,273 @@ $test('Targets and ordered actions are wired through settings and captures', fun
     }
 });
 
+$test('Capture collections distinguish the unfiltered list and tagged captures', function () {
+    if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        return;
+    }
+    $db = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $db->exec(<<<'SQL'
+        CREATE TABLE catch_captures (
+            id TEXT PRIMARY KEY, user_id TEXT, client_id TEXT, status TEXT, created_at TEXT, deleted_at TEXT
+        );
+        CREATE TABLE catch_clients (id TEXT, name TEXT, client_type TEXT);
+        CREATE TABLE catch_attachments (id TEXT, capture_id TEXT, kind TEXT, mime_type TEXT, created_at TEXT);
+        CREATE TABLE catch_tags (id TEXT, name TEXT);
+        CREATE TABLE catch_capture_tags (capture_id TEXT, tag_id TEXT);
+        INSERT INTO catch_captures VALUES
+            ('one', 'owner', NULL, 'archived', '2026-10-01', NULL),
+            ('two', 'owner', NULL, 'archived', '2026-10-02', NULL),
+            ('other', 'different-owner', NULL, 'archived', '2026-10-03', NULL),
+            ('trashed', 'owner', NULL, 'archived', '2026-10-04', '2026-10-05');
+        INSERT INTO catch_tags VALUES ('tag', 'sample');
+        INSERT INTO catch_capture_tags VALUES ('one', 'tag'), ('other', 'tag'), ('trashed', 'tag');
+        SQL);
+    $captures = new Catch\Repositories\CaptureRepository($db);
+    if (array_column($captures->list('owner', 'archived'), 'id') !== ['two', 'one']
+        || array_column($captures->listByTag('owner', 'tag', 'archived'), 'id') !== ['one']) {
+        throw new RuntimeException('Capture collections did not apply the correct classification scope.');
+    }
+});
+$test('Capture filters score positive evidence and exclude prohibited content', function () {
+    $filter = Catch\Support\CaptureFilter::draft([
+        'name' => 'Workout', 'threshold' => 3, 'tags' => ['fitness'],
+        'conditions' => [
+            ['field' => 'content', 'operator' => 'starts_with', 'term' => 'Workout', 'weight' => 2],
+            ['field' => 'content', 'operator' => 'ends_with', 'term' => 'today', 'weight' => 1],
+            ['field' => 'content', 'operator' => 'not_contains', 'term' => 'recipe', 'weight' => 0],
+        ],
+    ], true);
+    $evaluate = static fn (array $capture): array => Catch\Support\CaptureFilter::evaluate($filter, $capture);
+    $match = $evaluate(['text' => 'WORKOUT legs today']);
+    $below = $evaluate(['text' => 'Workout legs tomorrow']);
+    $excluded = $evaluate([
+        'text' => 'Workout legs today',
+        'metadata' => ['tiktok_captions' => ['text' => 'Recipe']],
+    ]);
+    if (!$match['applies'] || $match['score'] !== 3 || $below['applies'] || $below['score'] !== 2
+        || $excluded['applies'] || !$excluded['excluded'] || $excluded['score'] !== 3
+        || !$excluded['conditions'][2]['violated'] || $excluded['conditions'][2]['points'] !== 0) {
+        throw new RuntimeException('Filter weights or exclusions were not honored.');
+    }
+});
+$test('Filter metadata exposes the same domain and content values used for matching', function () {
+    $capture = [
+        'url' => 'https://www.example.test/path',
+        'extracted_text' => 'Extracted text',
+        'metadata' => [
+            'source_domain' => 'referrer.example.test',
+            'link_preview' => ['title' => 'Preview title', 'description' => 'Preview description'],
+            'tiktok_captions' => ['text' => 'Captions'],
+        ],
+    ];
+    $fields = Catch\Support\CaptureFilter::fieldValues($capture);
+    if ($fields['domain'] !== ['www.example.test'] || $fields['content']['Captions'] !== 'Captions'
+        || $fields['content']['Extracted text'] !== 'Extracted text') {
+        throw new RuntimeException('Unexpected filter field values.');
+    }
+    unset($capture['url']);
+    if (Catch\Support\CaptureFilter::fieldValues($capture)['domain'] !== ['referrer.example.test']) {
+        throw new RuntimeException('Filter domain did not fall back to source metadata.');
+    }
+});
+$test('Filter drafts reject unreachable thresholds and short tag names', function () {
+    $input = [
+        'name' => 'Test', 'threshold' => 2, 'tags' => ['a b'],
+        'conditions' => [['field' => 'content', 'operator' => 'contains', 'term' => 'test', 'weight' => 2]],
+    ];
+    if (Catch\Support\CaptureFilter::draft($input, true)['tags'] !== ['a b']) {
+        throw new RuntimeException('A valid two-character tag was rejected.');
+    }
+    foreach ([
+        [array_replace($input, ['threshold' => 3]), 'positive conditions can reach'],
+        [array_replace($input, ['tags' => [' x ']]), 'two non-whitespace characters'],
+        [array_replace($input, ['tags' => ['   ']]), 'two non-whitespace characters'],
+    ] as [$invalid, $message]) {
+        try {
+            Catch\Support\CaptureFilter::draft($invalid);
+        } catch (InvalidArgumentException $error) {
+            if (str_contains($error->getMessage(), $message)) {
+                continue;
+            }
+            throw $error;
+        }
+        throw new RuntimeException('An invalid filter draft was accepted.');
+    }
+});
+$test('Device conditions distinguish the display name from the configured device ID', function () {
+    $id = Catch\Core\Id::uuid();
+    $capture = ['physical_device_name' => 'Office Laptop', 'physical_device_id' => $id, 'source' => 'ios-shortcut'];
+    $input = ['name' => 'Office', 'threshold' => 3, 'tags' => ['office'], 'conditions' => [
+        ['field' => 'device', 'operator' => 'starts_with', 'term' => 'office', 'weight' => 1],
+        ['field' => 'device', 'operator' => 'is', 'term' => $id, 'weight' => 1],
+        ['field' => 'source', 'operator' => 'contains', 'term' => 'ios-shortcut', 'weight' => 1],
+    ]];
+    $evaluate = static fn (array $input, array $capture): array =>
+        Catch\Support\CaptureFilter::evaluate(Catch\Support\CaptureFilter::draft($input, true), $capture);
+    if (!$evaluate($input, $capture)['applies']
+        || $evaluate($input, array_replace($capture, ['physical_device_id' => Catch\Core\Id::uuid()]))['applies']) {
+        throw new RuntimeException('Device identity was inferred from the name or source.');
+    }
+    $input['conditions'][] = ['field' => 'device', 'operator' => 'is', 'term' => $id, 'weight' => 0, 'exclude' => true];
+    $excluded = $evaluate($input, $capture);
+    if ($excluded['score'] !== 3 || !$excluded['excluded'] || $excluded['applies']) {
+        throw new RuntimeException('The device exclusion failed to veto a match above the threshold.');
+    }
+});
+$test('Empty checks and attachment kinds work without search text', function () {
+    $evaluate = static function (string $field, string $operator, array $capture): bool {
+        $filter = Catch\Support\CaptureFilter::draft([
+            'name' => 'Typed check', 'threshold' => 1, 'tags' => ['test'],
+            'conditions' => [['field' => $field, 'operator' => $operator, 'weight' => 1]],
+        ], true);
+        return Catch\Support\CaptureFilter::evaluate($filter, $capture)['applies'];
+    };
+    foreach (array_keys(Catch\Support\CaptureFilter::FIELDS) as $field) {
+        if (!$evaluate($field, 'is_empty', []) || $evaluate($field, 'is_not_empty', [])) {
+            throw new RuntimeException('Missing value did not count as empty: ' . $field);
+        }
+    }
+    $previewOnly = ['attachments' => [['kind' => 'preview', 'mime_type' => 'image/webp']]];
+    if (!$evaluate('attachment', 'is_empty', $previewOnly) || $evaluate('attachment', 'is_image', $previewOnly)) {
+        throw new RuntimeException('Generated thumbnails were counted as capture attachments.');
+    }
+    foreach (['is_image' => 'image/png', 'is_audio' => 'audio/mpeg', 'is_file' => 'application/pdf'] as $operator => $mime) {
+        $capture = ['attachments' => [['kind' => 'source', 'mime_type' => $mime]]];
+        if (!$evaluate('attachment', $operator, $capture) || !$evaluate('attachment', 'is_not_empty', $capture)
+            || ($operator !== 'is_file' && $evaluate('attachment', 'is_file', $capture))) {
+            throw new RuntimeException('Unexpected classification of ' . $mime);
+        }
+    }
+    if ($evaluate('content', 'is_empty', ['metadata' => ['tiktok_captions' => ['text' => 'Caption']]])) {
+        throw new RuntimeException('A populated constituent value was counted as empty.');
+    }
+    try {
+        $evaluate('attachment', 'contains', []);
+    } catch (InvalidArgumentException $expected) {
+        return;
+    }
+    throw new RuntimeException('A text comparison was accepted for attachments.');
+});
+$test('A matching exclusion vetoes independently of the comparison', function () {
+    $id = Catch\Core\Id::uuid();
+    $input = ['name' => 'Exclusions', 'threshold' => 4, 'tags' => ['test'], 'conditions' => [
+        ['field' => 'content', 'operator' => 'not_contains', 'term' => 'recipe', 'weight' => 2],
+        ['field' => 'device', 'operator' => 'is_not', 'term' => $id, 'weight' => 2],
+        ['field' => 'attachment', 'operator' => 'is_image', 'weight' => 0, 'exclude' => true],
+    ]];
+    $filter = Catch\Support\CaptureFilter::draft($input, true);
+    $evaluate = static fn (array $capture): array => Catch\Support\CaptureFilter::evaluate($filter, $capture);
+    $match = $evaluate(['text' => 'workout']);
+    $below = $evaluate(['text' => 'recipe', 'physical_device_id' => $id]);
+    $blocked = $evaluate(['text' => 'workout', 'attachments' => [['mime_type' => 'image/png']]]);
+    if (!$match['applies'] || $match['score'] !== 4 || $below['excluded'] || $below['score'] !== 0
+        || !$blocked['excluded'] || $blocked['applies'] || $blocked['score'] !== 4
+        || !$blocked['conditions'][2]['matched'] || $blocked['conditions'][2]['points'] !== 0) {
+        throw new RuntimeException('An operator still implies exclusion or a matching exclusion did not veto the rule.');
+    }
+    $legacy = Catch\Support\CaptureFilter::upgradeCondition(
+        ['field' => 'device', 'operator' => 'is_not', 'term' => $id, 'weight' => 0],
+    );
+    if ($legacy['operator'] !== 'is' || !$legacy['exclude']) {
+        throw new RuntimeException('A saved device veto would change meaning after the upgrade.');
+    }
+});
+$test('Matching filters are ranked by achieved points, with creation order for ties', function () {
+    $make = static fn (string $name, int $points, string $term = 'workout', bool $stop = false): array =>
+        Catch\Support\CaptureFilter::draft([
+            'name' => $name, 'threshold' => 1, 'tags' => $stop ? [] : ['test'], 'stop_processing' => $stop,
+            'conditions' => [['field' => 'content', 'operator' => 'contains', 'term' => $term, 'weight' => $points]],
+        ], true);
+    $rules = [
+        $make('Low', 1), $make('Earlier tie', 2, stop: true), $make('Highest', 3),
+        $make('Later tie', 2), $make('Unmatched', 3, 'recipe', true),
+    ];
+    $matches = Catch\Support\CaptureFilter::rankedMatches($rules, ['text' => 'Today’s workout']);
+    if (array_column($matches, 'name') !== ['Highest', 'Earlier tie', 'Later tie', 'Low']
+        || !$matches[1]['stop_processing'] || $matches[0]['stop_processing']) {
+        throw new RuntimeException('Matching filters or stop markers were not ranked correctly.');
+    }
+});
+$test('Automatic webhook actions require referenced variables before any request', function () use ($root) {
+    $webhook = new Catch\Services\GenericWebhookClient(Catch\Core\Config::load($root));
+    $target = ['config' => ['url' => 'https://example.invalid/fixture']];
+    $step = ['config' => ['body_template' => ['url' => '{{capture.url}}'], 'omit_empty' => true]];
+    $request = $webhook->prepare($target, ['url' => 'https://example.invalid/capture'], $step, [], true);
+    if (!str_contains($request[3], 'https://example.invalid/capture')) {
+        throw new RuntimeException('Resolved URL was missing from the prepared webhook.');
+    }
+    try {
+        $webhook->prepare($target, [], $step, [], true);
+    } catch (RuntimeException $error) {
+        if (str_contains($error->getMessage(), 'Missing parameters: capture.url')) {
+            return;
+        }
+        throw $error;
+    }
+    throw new RuntimeException('An unresolved URL was accepted for an automatic webhook.');
+});
+$test('Custom action inputs retain native types and automatic runs send empty strings', function () use ($root) {
+    $choices = [['value' => '0', 'label' => 'None'], ['value' => 'review', 'label' => 'Review']];
+    $schema = Catch\Support\ActionInputs::definition([
+        ['id' => 1, 'type' => 'text', 'title' => 'Note'],
+        ['id' => 2, 'type' => 'number'],
+        ['id' => 4, 'type' => 'select', 'options' => $choices],
+        ['id' => 5, 'type' => 'multiselect', 'options' => $choices],
+    ]);
+    $values = Catch\Support\ActionInputs::values($schema, [1 => 'Test note', 2 => 0, 4 => '0', 5 => ['0', 'review']]);
+    $target = ['config' => ['url' => 'https://example.com/catch', 'method' => 'POST']];
+    $config = Catch\Core\Config::load($root);
+    $client = new Catch\Services\GenericWebhookClient($config);
+    $step = ['id' => 'test-step', 'config' => [
+        'inputs' => $schema,
+        'body_template' => $client::parseBodyTemplate(
+            '{"note":"{{input.1}}","number":"{{input.2}}","choice":"{{input.4}}","choices":"{{input.5}}","url":"{{capture.url}}"}',
+            'application/json',
+            $schema,
+        ),
+        'omit_empty' => true,
+    ]];
+    $capture = ['id' => 'test-capture'];
+    [, , , $manual, $manualHeaders] = $client->prepare($target, $capture, $step, [], inputValues: $values);
+    if (json_decode($manual, true) !== ['note' => 'Test note', 'number' => 0, 'choice' => '0', 'choices' => ['0', 'review']]) {
+        throw new RuntimeException('JSON action inputs lost their native types.');
+    }
+    [, , , $automatic, $automaticHeaders] = $client->prepare($target, $capture + ['url' => 'https://example.com'], $step, [], true);
+    if (json_decode($automatic, true) !== ['note' => '', 'number' => '', 'choice' => '', 'choices' => '', 'url' => 'https://example.com']) {
+        throw new RuntimeException('Automatic action did not send custom inputs as empty strings.');
+    }
+    $values[1] = 'Changed note';
+    [, , , , $changedHeaders] = $client->prepare($target, $capture, $step, [], inputValues: $values);
+    if ($manualHeaders === $automaticHeaders || $changedHeaders === $manualHeaders) {
+        throw new RuntimeException('Different manual inputs must have distinct idempotency keys.');
+    }
+
+    $step['config']['content_type'] = 'text/plain';
+    $step['config']['body_template'] = $client::parseBodyTemplate('Choices={{input.5}}', 'text/plain', $schema);
+    [, , , $plainText] = $client->prepare($target, $capture, $step, [], inputValues: $values);
+    if ($plainText !== 'Choices=["0","review"]') {
+        throw new RuntimeException('Plain-text action inputs did not serialize multiple options.');
+    }
+    $step['config']['content_type'] = 'multipart/form-data';
+    $step['config']['body_template'] = $client::parseBodyTemplate('{"choices":"{{input.5}}"}', 'multipart/form-data', $schema);
+    [, , , $multipart] = $client->prepare($target, $capture, $step, [], inputValues: $values);
+    if ($multipart !== ['choices' => '["0","review"]']) {
+        throw new RuntimeException('Multipart action inputs did not serialize multiple options.');
+    }
+    foreach ([
+        static fn () => $client::parseBodyTemplate('{"missing":"{{input.3}}"}', 'application/json', $schema),
+        static fn () => Catch\Support\ActionInputs::values($schema, array_replace($values, [5 => ['invalid']])),
+        static fn () => Catch\Support\ActionInputs::values($schema, array_replace($values, [2 => INF])),
+    ] as $invalid) {
+        try {
+            $invalid();
+        } catch (InvalidArgumentException) {
+            continue;
+        }
+        throw new RuntimeException('Invalid custom action input was accepted.');
+    }
+});
+
 $test('Swagger UI is fully local', function () use ($root) {
     $index = (string)file_get_contents($root . '/public/docs/api/index.html');
     foreach (['swagger-ui.css','swagger-ui-bundle.js','swagger-ui-standalone-preset.js','LICENSE'] as $asset) {
@@ -2091,7 +2361,7 @@ $test('Installed app badge mirrors the known inbox count', function () use ($roo
     if (!str_contains((string) file_get_contents($root . '/app/Views/account/settings.html'), 'data-enable-app-badge')) {
         throw new RuntimeException('App badge permission control is missing.');
     }
-    if (!str_contains($worker, '/assets/js/app-badge.js?v=2')) {
+    if (!str_contains($worker, '/assets/js/app-badge.js?v=3')) {
         throw new RuntimeException('App badge module is missing from the offline shell.');
     }
 });

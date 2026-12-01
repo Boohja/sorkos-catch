@@ -6,7 +6,9 @@ namespace Catch\Controllers\Technical;
 
 use Catch\Core\Config;
 use Catch\Http\Response;
+use Catch\Repositories\CaptureRepository;
 use Catch\Services\CaptureService;
+use Catch\Services\PrsmMetrics;
 use Throwable;
 
 final class CaptureProcessingController
@@ -14,6 +16,8 @@ final class CaptureProcessingController
     public function __construct(
         private readonly Config $config,
         private readonly CaptureService $captures,
+        private readonly CaptureRepository $captureRepository,
+        private readonly PrsmMetrics $prsmMetrics,
     ) {
     }
 
@@ -30,6 +34,7 @@ final class CaptureProcessingController
         }
 
         try {
+            $this->prsmMetrics->flushPending($this->captureRepository);
             $counts = $this->captures->processPendingCaptures();
         } catch (Throwable $error) {
             error_log('Capture processing cron failed: ' . $error::class);

@@ -1,9 +1,6 @@
 <dialog class="confirm-dialog tag-dialog" data-tag-dialog aria-labelledby="tag-dialog-title">
   <div class="tag-dialog-content"><input type="hidden" name="_csrf" value="{{ @csrf }}" data-tag-csrf>
     <h2 id="tag-dialog-title">Tags</h2>
-    <label class="tag-dialog-field" for="capture-tag-filter"><span class="sr-only">Filter tags</span><input
-        id="capture-tag-filter" type="search" maxlength="100" autocomplete="off" placeholder="Filter tags"
-        data-tag-filter></label>
     <section class="tag-dialog-section" aria-labelledby="selected-tags-title">
       <h3 id="selected-tags-title">Selected</h3>
       <div class="assigned-tags" data-assigned-tags>
@@ -14,15 +11,7 @@
       </div>
       <p class="tag-dialog-empty" data-tag-empty<check if="{{ @capture.tags }}"> hidden</check>>No tags selected.</p>
     </section>
-    <section class="tag-dialog-section" aria-labelledby="available-tags-title">
-      <h3 id="available-tags-title">All tags</h3>
-      <div class="tag-dialog-options" data-tag-options>
-        <repeat group="{{ @availableTags }}" value="{{ @availableTag }}"><button class="tag-dialog-option" type="button"
-            data-add-tag data-tag-id="{{ @availableTag.id }}"
-            data-tag-name="{{ @availableTag.name }}"><span>{{ @availableTag.name }}</span></button></repeat>
-      </div>
-      <p class="tag-dialog-empty" data-tag-no-results hidden>No matching tags.</p>
-    </section>
+    <include href="components/_tag_search.html" />
     <div class="confirm-dialog-actions"><button class="button button-secondary" type="button"
         data-close-tag-dialog>Close</button></div>
   </div>

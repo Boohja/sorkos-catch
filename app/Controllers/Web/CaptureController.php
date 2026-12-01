@@ -136,6 +136,7 @@ final class CaptureController
             'enableLaterDialog' => $status === 'inbox',
             'enableMoveDialog' => $status !== 'trash',
             'capturePoll' => $status === 'inbox',
+            'inboxCount' => $status === 'inbox' ? $this->captures->inboxCount($user['id']) : null,
             'availableActions' => $status === 'trash' ? [] : $this->actions->all($user['id']),
             'csrf' => $this->csrf->token(),
         ]);
@@ -163,7 +164,7 @@ final class CaptureController
             ? max(array_map(static fn (array $capture): int => (int) $capture['catch_number'], $captures))
             : $after;
 
-        Response::json(['html' => $html, 'cursor' => $cursor]);
+        Response::json(['html' => $html, 'cursor' => $cursor, 'inbox_count' => $this->captures->inboxCount($user['id'])]);
     }
 
     public function create(): void

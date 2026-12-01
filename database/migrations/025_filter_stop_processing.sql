@@ -1,0 +1,2 @@
+ALTER TABLE catch_filters
+  ADD COLUMN stop_processing BOOLEAN NOT NULL DEFAULT FALSE;
